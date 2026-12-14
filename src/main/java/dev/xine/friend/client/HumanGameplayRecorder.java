@@ -21,7 +21,7 @@ import java.util.Arrays;
 
 @Mod.EventBusSubscriber(modid = FriendMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class HumanGameplayRecorder {
-    private static final int SAMPLE_INTERVAL_TICKS = 4;
+    private static final int SAMPLE_INTERVAL_TICKS = 1;
     private static int clientTicks;
     private static int sequence;
     private static boolean jumpPressedSinceLastSample;
