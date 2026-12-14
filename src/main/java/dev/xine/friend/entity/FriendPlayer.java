@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -299,6 +300,12 @@ public final class FriendPlayer extends ServerPlayer {
             InputFrame input = brainOutput.inputFrame();
             this.lastBrainOutput = brainOutput;
             this.lastInput = input;
+
+            if (this.getInventory().selected != input.selectedSlot()) {
+                this.getInventory().selected = input.selectedSlot();
+                this.connection.send(new ClientboundSetCarriedItemPacket(input.selectedSlot()));
+                this.inventoryMenu.broadcastChanges();
+            }
 
             if (brainOutput.hasLookTarget()) {
                 this.playerMotor.setLookTarget(brainOutput.lookYaw(), brainOutput.lookPitch());

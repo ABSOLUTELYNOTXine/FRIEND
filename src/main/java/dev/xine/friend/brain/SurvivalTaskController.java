@@ -10,6 +10,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -483,29 +485,120 @@ public final class SurvivalTaskController {
         );
     }
 
+    static boolean isEffectiveMiningTool(ItemStack stack, BlockState state) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (state.requiresCorrectToolForDrops()) {
+            return stack.isCorrectToolForDrops(state);
+        }
+        return stack.getDestroySpeed(state) > 1.01F;
+    }
+
     private static boolean equipLearnedTool(ServerPlayer actor, String learnedTool, BlockState state) {
-        int selected = -1;
-        float bestSpeed = -1.0F;
-        for (int slot = 0; slot < 9; slot++) {
+        int bestInventorySlot = -1;
+        float bestScore = Float.NEGATIVE_INFINITY;
+
+        for (int slot = 0; slot < 36; slot++) {
             ItemStack stack = actor.getInventory().getItem(slot);
-            if (stack.isEmpty()) continue;
-            if (state.requiresCorrectToolForDrops() && !stack.isCorrectToolForDrops(state)) continue;
+            if (!isEffectiveMiningTool(stack, state)) continue;
+
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            float score = stack.getDestroySpeed(state);
             if (!learnedTool.isBlank() && learnedTool.equals(itemId)) {
-                selectHotbarSlot(actor, slot);
-                return true;
+                score += 0.05F;
             }
-            float speed = stack.getDestroySpeed(state);
-            if (speed > bestSpeed) {
-                bestSpeed = speed;
-                selected = slot;
+            if (score > bestScore) {
+                bestScore = score;
+                bestInventorySlot = slot;
             }
         }
-        if (selected >= 0) {
-            selectHotbarSlot(actor, selected);
+
+        if (bestInventorySlot >= 0) {
+            int hotbarSlot;
+            if (bestInventorySlot < 9) {
+                hotbarSlot = bestInventorySlot;
+            } else {
+                hotbarSlot = findEmptyHotbarSlot(actor);
+                if (hotbarSlot < 0) hotbarSlot = actor.getInventory().selected;
+                if (!swapInventorySlotIntoHotbar(actor, bestInventorySlot, hotbarSlot)) {
+                    return false;
+                }
+                if (!isEffectiveMiningTool(actor.getInventory().getItem(hotbarSlot), state)) {
+                    return false;
+                }
+            }
+
+            selectHotbarSlot(actor, hotbarSlot);
+            actor.inventoryMenu.broadcastChanges();
+            LOGGER.debug(
+                    "[FRIEND_TOOL] block={} result=equipped tool={} inventorySlot={} hotbarSlot={}",
+                    BuiltInRegistries.BLOCK.getKey(state.getBlock()),
+                    BuiltInRegistries.ITEM.getKey(actor.getMainHandItem().getItem()),
+                    bestInventorySlot,
+                    hotbarSlot
+            );
             return true;
         }
-        return selected >= 0 || !state.requiresCorrectToolForDrops();
+
+        if (state.requiresCorrectToolForDrops()) {
+            LOGGER.debug(
+                    "[FRIEND_TOOL] block={} result=missing_required_tool",
+                    BuiltInRegistries.BLOCK.getKey(state.getBlock())
+            );
+            return false;
+        }
+
+        int emptyHotbarSlot = findEmptyHotbarSlot(actor);
+        if (emptyHotbarSlot >= 0) {
+            selectHotbarSlot(actor, emptyHotbarSlot);
+            return true;
+        }
+
+        int emptyMainSlot = -1;
+        for (int slot = 9; slot < 36; slot++) {
+            if (actor.getInventory().getItem(slot).isEmpty()) {
+                emptyMainSlot = slot;
+                break;
+            }
+        }
+        if (emptyMainSlot < 0) {
+            LOGGER.debug(
+                    "[FRIEND_TOOL] block={} result=no_empty_hand_slot",
+                    BuiltInRegistries.BLOCK.getKey(state.getBlock())
+            );
+            return false;
+        }
+
+        int selectedSlot = actor.getInventory().selected;
+        if (!swapInventorySlotIntoHotbar(actor, emptyMainSlot, selectedSlot)) {
+            return false;
+        }
+        selectHotbarSlot(actor, selectedSlot);
+        actor.inventoryMenu.broadcastChanges();
+        return actor.getInventory().getItem(selectedSlot).isEmpty();
+    }
+
+    private static int findEmptyHotbarSlot(ServerPlayer actor) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (actor.getInventory().getItem(slot).isEmpty()) return slot;
+        }
+        return -1;
+    }
+
+    private static boolean swapInventorySlotIntoHotbar(
+            ServerPlayer actor,
+            int inventorySlot,
+            int hotbarSlot
+    ) {
+        for (int menuSlotId = 0; menuSlotId < actor.inventoryMenu.slots.size(); menuSlotId++) {
+            Slot menuSlot = actor.inventoryMenu.getSlot(menuSlotId);
+            if (menuSlot.container == actor.getInventory()
+                    && menuSlot.getContainerSlot() == inventorySlot) {
+                actor.inventoryMenu.clicked(menuSlotId, hotbarSlot, ClickType.SWAP, actor);
+                actor.inventoryMenu.broadcastChanges();
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int findHotbarItem(ServerPlayer actor, String itemId) {

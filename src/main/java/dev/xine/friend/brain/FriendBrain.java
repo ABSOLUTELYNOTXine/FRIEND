@@ -264,9 +264,10 @@ public final class FriendBrain {
         this.lastFinalCommand = command;
         this.lastWaitingForReaction = waitingForReaction;
 
+        int selectedSlot = actor == null ? 0 : actor.getInventory().selected;
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
-                false, false, 0, 0.0F, 0.0F
+                false, false, selectedSlot, 0.0F, 0.0F
         );
 
         return new BrainOutput(
