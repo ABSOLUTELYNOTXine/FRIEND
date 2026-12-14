@@ -24,6 +24,8 @@ public final class AgentWorldData extends SavedData {
     private UUID trainingOwnerId;
     private boolean trainingEnabled = true;
     private long recordedTrainingSamples;
+    private CompoundTag pendingRespawnSnapshot = new CompoundTag();
+    private long respawnAtTick = -1L;
 
     private static UUID createAgentId() {
         UUID generated = UUID.randomUUID();
@@ -59,6 +61,10 @@ public final class AgentWorldData extends SavedData {
         data.trainingOwnerId = tag.hasUUID("TrainingOwnerId") ? tag.getUUID("TrainingOwnerId") : null;
         data.trainingEnabled = !tag.contains("TrainingEnabled") || tag.getBoolean("TrainingEnabled");
         data.recordedTrainingSamples = Math.max(0L, tag.getLong("RecordedTrainingSamples"));
+        data.pendingRespawnSnapshot = tag.contains("PendingRespawnSnapshot")
+                ? tag.getCompound("PendingRespawnSnapshot").copy()
+                : new CompoundTag();
+        data.respawnAtTick = tag.getLong("RespawnAtTick");
         return data;
     }
 
@@ -77,7 +83,34 @@ public final class AgentWorldData extends SavedData {
         if (this.trainingOwnerId != null) tag.putUUID("TrainingOwnerId", this.trainingOwnerId);
         tag.putBoolean("TrainingEnabled", this.trainingEnabled);
         tag.putLong("RecordedTrainingSamples", this.recordedTrainingSamples);
+        if (!this.pendingRespawnSnapshot.isEmpty()) {
+            tag.put("PendingRespawnSnapshot", this.pendingRespawnSnapshot.copy());
+        }
+        tag.putLong("RespawnAtTick", this.respawnAtTick);
         return tag;
+    }
+
+    public void scheduleRespawn(CompoundTag snapshot, long tick) {
+        this.pendingRespawnSnapshot = snapshot == null ? new CompoundTag() : snapshot.copy();
+        this.respawnAtTick = Math.max(0L, tick);
+        this.setDirty();
+    }
+
+    public boolean isRespawnDue(long tick) {
+        return this.respawnAtTick >= 0L && tick >= this.respawnAtTick;
+    }
+
+    public void delayRespawn(long tick) {
+        this.respawnAtTick = Math.max(0L, tick);
+        this.setDirty();
+    }
+
+    public CompoundTag consumeRespawnSnapshot() {
+        CompoundTag snapshot = this.pendingRespawnSnapshot.copy();
+        this.pendingRespawnSnapshot = new CompoundTag();
+        this.respawnAtTick = -1L;
+        this.setDirty();
+        return snapshot;
     }
 
     public UUID getTrainingOwnerId() {

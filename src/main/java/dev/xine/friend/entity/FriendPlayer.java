@@ -5,11 +5,13 @@ import dev.xine.friend.brain.BrainOutput;
 import dev.xine.friend.brain.FriendBrain;
 import dev.xine.friend.brain.MinecraftPerception;
 import dev.xine.friend.lifecycle.FriendConnection;
+import dev.xine.friend.lifecycle.AgentWorldData;
 import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.PlayerMotor;
 import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -41,6 +43,7 @@ public final class FriendPlayer extends ServerPlayer {
     private long lastStallWarningTick = Long.MIN_VALUE;
     private long lastPhysicsTraceTick = Long.MIN_VALUE;
     private String lastPerceptionDiagnostics = "{\"available\":false}";
+    private boolean respawnScheduled;
 
     public FriendPlayer(MinecraftServer server, ServerLevel level, com.mojang.authlib.GameProfile profile) {
         super(server, level, profile);
@@ -163,6 +166,67 @@ public final class FriendPlayer extends ServerPlayer {
                 this.isSpectator()
         );
         return accepted;
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        boolean firstDeath = this.isAlive();
+        super.die(source);
+        if (!firstDeath || this.respawnScheduled) {
+            return;
+        }
+
+        MinecraftServer server = this.getServer();
+        if (server == null) {
+            return;
+        }
+
+        long respawnTick = this.level().getGameTime() + 100L;
+        AgentWorldData.get(server).scheduleRespawn(this.createRespawnSnapshot(), respawnTick);
+        this.respawnScheduled = true;
+        LOGGER.info(
+                "[FRIEND_DEATH] name={} tick={} respawnAt={} delayTicks=100 preservedInventory=true preservedBrain=true",
+                this.getGameProfile().getName(),
+                this.level().getGameTime(),
+                respawnTick
+        );
+    }
+
+    public CompoundTag createRespawnSnapshot() {
+        CompoundTag snapshot = new CompoundTag();
+        snapshot.put("Brain", this.brain.saveState());
+        snapshot.putInt("SelectedSlot", this.getInventory().selected);
+        ListTag items = new ListTag();
+        for (int slot = 0; slot < this.getInventory().getContainerSize(); slot++) {
+            net.minecraft.world.item.ItemStack stack = this.getInventory().getItem(slot);
+            if (stack.isEmpty()) continue;
+            CompoundTag item = new CompoundTag();
+            item.putByte("Slot", (byte) slot);
+            stack.save(item);
+            items.add(item);
+        }
+        snapshot.put("Inventory", items);
+        return snapshot;
+    }
+
+    public void restoreRespawnSnapshot(CompoundTag snapshot) {
+        this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
+        if (snapshot.contains("Brain", Tag.TAG_COMPOUND)) {
+            this.brain.loadState(snapshot.getCompound("Brain"));
+        }
+
+        this.getInventory().clearContent();
+        ListTag items = snapshot.getList("Inventory", Tag.TAG_COMPOUND);
+        for (int i = 0; i < items.size(); i++) {
+            CompoundTag item = items.getCompound(i);
+            int slot = item.getByte("Slot") & 255;
+            if (slot < this.getInventory().getContainerSize()) {
+                this.getInventory().setItem(slot, net.minecraft.world.item.ItemStack.of(item));
+            }
+        }
+        this.getInventory().selected = Math.max(0, Math.min(8, snapshot.getInt("SelectedSlot")));
+        this.getInventory().setChanged();
+        this.setHealth(this.getMaxHealth());
     }
 
     @Override
