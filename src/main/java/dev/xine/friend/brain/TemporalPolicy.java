@@ -20,7 +20,7 @@ public final class TemporalPolicy {
     private static final int SLOW_SIZE = 32;
     private static final int READOUT_SIZE = FAST_SIZE + SLOW_SIZE + 1;
     private static final int ACTION_COUNT = 23;
-    private static final int MAX_ENTITIES = 8;
+    private static final int MAX_ENTITIES = 7;
     private static final int MAX_BLOCKS = 4;
     private static final float FORGETTING_FACTOR = 0.9975F;
     private static final float INITIAL_COVARIANCE = 18.0F;
@@ -506,19 +506,19 @@ public final class TemporalPolicy {
             for (int slot = 0; slot < HumanActionPacket.INVENTORY_SLOT_COUNT; slot++) {
                 if (counts[slot] > 0 && !ids[slot].isBlank()) inventoryOccupied++;
             }
-            features[17] = sample.selectedSlot() / 8.0F;
-            features[18] = sample.inventoryChanged() ? 1.0F : 0.0F;
-            features[19] = sample.screenMode() / 4.0F;
-            features[20] = sample.mouseButton() / 2.0F;
-            features[21] = clamp(sample.mouseX() / (float) sample.screenWidth(), 0.0F, 1.0F);
-            features[22] = clamp(sample.mouseY() / (float) sample.screenHeight(), 0.0F, 1.0F);
-            features[23] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
+            features[18] = sample.selectedSlot() / 8.0F;
+            features[19] = sample.inventoryChanged() ? 1.0F : 0.0F;
+            features[20] = sample.screenMode() / 4.0F;
+            features[21] = sample.mouseButton() / 2.0F;
+            features[22] = clamp(sample.mouseX() / (float) sample.screenWidth(), 0.0F, 1.0F);
+            features[23] = clamp(sample.mouseY() / (float) sample.screenHeight(), 0.0F, 1.0F);
+            features[158] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
             encodeInventory(features, ids, counts, damage);
         } else {
             for (int slot = 0; slot < actor.getInventory().getContainerSize(); slot++) {
                 if (!actor.getInventory().getItem(slot).isEmpty()) inventoryOccupied++;
             }
-            features[17] = actor.getInventory().selected / 8.0F;
+            features[18] = actor.getInventory().selected / 8.0F;
             for (int slot = 0; slot < 9; slot++) {
                 ItemStack stack = actor.getInventory().getItem(slot);
                 encodeItem(features, 24 + slot * 5, stack, stack.isEmpty() ? "" : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
@@ -533,7 +533,7 @@ public final class TemporalPolicy {
         features[69] = entities.size() / (float) MAX_ENTITIES;
         for (int i = 0; i < entities.size(); i++) {
             EntityObservation entity = entities.get(i);
-            int offset = 70 + i * 8;
+            int offset = 70 + i * 9;
             features[offset] = entity.kind().ordinal() / 3.0F;
             features[offset + 1] = (float) Math.sin(Math.toRadians(entity.position().x() - self.position().x()));
             features[offset + 2] = (float) Math.sin(Math.toRadians(entity.position().z() - self.position().z()));
@@ -548,11 +548,11 @@ public final class TemporalPolicy {
                 .sorted(Comparator.comparingDouble(BlockObservation::distance))
                 .limit(MAX_BLOCKS)
                 .toList();
-        features[134] = blocks.size() / (float) MAX_BLOCKS;
+        features[133] = blocks.size() / (float) MAX_BLOCKS;
         for (int i = 0; i < blocks.size(); i++) {
             BlockObservation block = blocks.get(i);
             BlockPos position = BlockPos.of(block.packedPosition());
-            int offset = 135 + i * 6;
+            int offset = 134 + i * 6;
             features[offset] = clamp((float) block.distance() / 12.0F, 0.0F, 1.0F);
             features[offset + 1] = clamp((position.getX() + 0.5F - (float) self.position().x()) / 12.0F, -1.0F, 1.0F);
             features[offset + 2] = clamp((position.getY() + 0.5F - (float) self.position().y()) / 12.0F, -1.0F, 1.0F);
