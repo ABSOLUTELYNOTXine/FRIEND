@@ -115,6 +115,20 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void visibleFrontObstacleChangesPlannedHeading() {
+        SelfState self = new SelfState(
+                WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld"
+        );
+        BlockObservation front = new BlockObservation(
+                new BlockPos(0, 64, 2).asLong(), "minecraft:stone", 2.0D, 10L
+        );
+        float steeredYaw = PlanExecutor.steerAroundVisibleObstaclesForTest(
+                self, List.of(front), 0.0F
+        );
+        assertTrue(Math.abs(steeredYaw) > 10.0F);
+    }
+
+    @Test
     void memoryRecordsDiscoveryAndLetsConfidenceDecay() {
         MemorySystem memory = new MemorySystem();
         UUID id = UUID.randomUUID();

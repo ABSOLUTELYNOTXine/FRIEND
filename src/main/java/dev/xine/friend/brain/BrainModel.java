@@ -968,6 +968,60 @@ record PlanExecution(MotorCommand command, boolean completed, boolean failed) {
 }
 
 final class PlanExecutor {
+    static float steerAroundVisibleObstacles(
+            SelfState self,
+            List<BlockObservation> blocks,
+            float desiredYaw
+    ) {
+        double yawRadians = Math.toRadians(desiredYaw);
+        double forwardX = -Math.sin(yawRadians);
+        double forwardZ = Math.cos(yawRadians);
+        double rightX = Math.cos(yawRadians);
+        double rightZ = Math.sin(yawRadians);
+        double frontPressure = 0.0D;
+        double leftPressure = 0.0D;
+        double rightPressure = 0.0D;
+
+        for (BlockObservation block : blocks) {
+            BlockPos position = BlockPos.of(block.packedPosition());
+            double dx = position.getX() + 0.5D - self.position().x();
+            double dz = position.getZ() + 0.5D - self.position().z();
+            double forward = dx * forwardX + dz * forwardZ;
+            double side = dx * rightX + dz * rightZ;
+            if (forward <= 0.15D || forward >= 3.8D) continue;
+
+            double proximity = Math.max(0.0D, 1.0D - forward / 3.8D);
+            if (Math.abs(side) < 1.15D) {
+                frontPressure = Math.max(frontPressure, proximity);
+            }
+            if (side < -0.25D && Math.abs(side) < 1.8D) {
+                leftPressure = Math.max(leftPressure, proximity);
+            }
+            if (side > 0.25D && Math.abs(side) < 1.8D) {
+                rightPressure = Math.max(rightPressure, proximity);
+            }
+        }
+
+        if (frontPressure < 0.22D) {
+            return wrapDegrees(desiredYaw);
+        }
+        if (leftPressure < rightPressure) {
+            return wrapDegrees(desiredYaw + 52.0F);
+        }
+        if (rightPressure < leftPressure) {
+            return wrapDegrees(desiredYaw - 52.0F);
+        }
+        return wrapDegrees(desiredYaw + 52.0F);
+    }
+
+    static float steerAroundVisibleObstaclesForTest(
+            SelfState self,
+            List<BlockObservation> blocks,
+            float desiredYaw
+    ) {
+        return steerAroundVisibleObstacles(self, blocks, desiredYaw);
+    }
+
     PlanExecution execute(Plan plan, PerceptionFrame frame, Optional<EntityObservation> focus) {
         if (plan == null || plan.isFinished()) {
             return new PlanExecution(MotorCommand.idle("No active plan"), true, false);
@@ -1027,13 +1081,18 @@ final class PlanExecutor {
             return new PlanExecution(MotorCommand.idle("Reached the planned stopping distance"), plan.isFinished(), false);
         }
 
-        float desiredYaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
+        float targetYaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
+        float desiredYaw = steerAroundVisibleObstacles(frame.self(), frame.blocks(), targetYaw);
         float yawError = wrapDegrees(desiredYaw - frame.self().yaw());
+        boolean steeringAroundObstacle = Math.abs(wrapDegrees(desiredYaw - targetYaw)) > 5.0F;
         double verticalDifference = targetPosition.y() + 0.8D - frame.self().position().y() - 1.0D;
         float desiredPitch = (float) -Math.toDegrees(Math.atan2(verticalDifference, Math.max(0.1D, distance)));
         float absoluteYawError = Math.abs(yawError);
         float forward = absoluteYawError <= 65.0F ? 0.9F
                 : absoluteYawError <= 108.0F ? 0.22F : 0.0F;
+        if (steeringAroundObstacle && forward > 0.0F) {
+            forward = Math.min(forward, 0.62F);
+        }
         float strafe = absoluteYawError > 18.0F && absoluteYawError <= 72.0F
                 ? Math.copySign(0.14F, yawError)
                 : 0.0F;
@@ -1044,7 +1103,9 @@ final class PlanExecutor {
         return new PlanExecution(new MotorCommand(
                 forward, strafe, false, false, sprint, false, desiredYaw, desiredPitch,
                 targetEntity == null ? null : targetEntity.id(),
-                plan.goal().type() == GoalType.ESCAPE ? "Creating distance from danger" : "Moving toward a chosen point",
+                plan.goal().type() == GoalType.ESCAPE
+                        ? "Creating distance from danger"
+                        : steeringAroundObstacle ? "Steering around a visible obstacle" : "Moving toward a chosen point",
                 true, desiredYaw
         ), false, false);
     }
