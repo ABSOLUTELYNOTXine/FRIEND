@@ -210,6 +210,17 @@ public final class FriendPlayer extends ServerPlayer {
         return this.respawnScheduled;
     }
 
+    public void restorePendingRespawnState() {
+        this.respawnScheduled = true;
+        this.setHealth(1.0F);
+        this.setNoGravity(true);
+        this.setDeltaMovement(Vec3.ZERO);
+        this.zza = 0.0F;
+        this.xxa = 0.0F;
+        LOGGER.info("[FRIEND_RESPAWN] name={} result=pending_state_restored_after_server_reload",
+                this.getGameProfile().getName());
+    }
+
     public void completeScheduledRespawn(CompoundTag snapshot, BlockPos position, float yaw) {
         this.restoreRespawnSnapshot(snapshot);
         this.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
@@ -364,7 +375,7 @@ public final class FriendPlayer extends ServerPlayer {
                 : this.friendConnection.getPacketListener().getClass().getSimpleName();
 
         LOGGER.info(
-                "[FRIEND_TRACE] name={} tick={} pos=({},{},{}) velocity=({},{},{}) moved20={} goal={} action={} input=({},{}) jump={} grounded={} fallDistance={} noGravity={} noPhysics={} hCollision={} vCollision={} health={} hurtTime={} pickable={} spectator={} connectionOpen={} listener={}",
+                "[FRIEND_TRACE] name={} tick={} pos=({},{},{}) velocity=({},{},{}) moved100={} goal={} action={} input=({},{}) jump={} grounded={} fallDistance={} noGravity={} noPhysics={} hCollision={} vCollision={} health={} hurtTime={} pickable={} spectator={} connectionOpen={} listener={}",
                 this.getGameProfile().getName(),
                 serverTick,
                 round(position.x),

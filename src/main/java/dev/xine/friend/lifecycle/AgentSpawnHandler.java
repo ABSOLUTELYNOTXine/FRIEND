@@ -43,11 +43,23 @@ public final class AgentSpawnHandler {
         AgentWorldData worldData = AgentWorldData.get(server);
         worldData.setTrainingOwner(player.getUUID());
         var sleepRule = server.getGameRules().getRule(GameRules.RULE_PLAYERS_SLEEPING_PERCENTAGE);
-        if (sleepRule.get() == 100) {
-            sleepRule.set(50, server);
+        if (worldData.isSleepRuleManaged() || sleepRule.get() == 100) {
+            long realPlayers = server.getPlayerList().getPlayers().stream()
+                    .filter(existing -> !(existing instanceof FriendPlayer))
+                    .count();
+            int totalWithAgent = (int) Math.max(2L, realPlayers + 1L);
+            int minimumSleepingPercentage = Math.max(1, (100 + totalWithAgent - 1) / totalWithAgent);
+            sleepRule.set(minimumSleepingPercentage, server);
+            worldData.markSleepRuleManaged();
+            LOGGER.info("[FRIEND_SLEEP] realPlayers={} totalIncludingAgent={} threshold={}%",
+                    realPlayers, totalWithAgent, minimumSleepingPercentage);
         }
         UUID agentId = worldData.getAgentId();
-        if (server.getPlayerList().getPlayer(agentId) != null) {
+        ServerPlayer existingAgent = server.getPlayerList().getPlayer(agentId);
+        if (existingAgent != null) {
+            if (existingAgent instanceof FriendPlayer friend && worldData.hasPendingRespawn()) {
+                friend.restorePendingRespawnState();
+            }
             return;
         }
 
@@ -84,13 +96,15 @@ public final class AgentSpawnHandler {
         worldData.markInitialized(agent.getUUID(), level.dimension().location().toString());
 
         LOGGER.info(
-                "[FRIEND_SPAWN] name={} uuid={} dimension={} position=({}, {}, {}) gameMode=SURVIVAL cachedSkin={} connection={}",
+                "[FRIEND_SPAWN] name={} uuid={} dimension={} position=({}, {}, {}) gameMode=SURVIVAL hitbox={}x{} cachedSkin={} connection={}",
                 playerName,
                 agentId,
                 level.dimension().location(),
                 position.getX() + 0.5D,
                 position.getY(),
                 position.getZ() + 0.5D,
+                agent.getBbWidth(),
+                agent.getBbHeight(),
                 worldData.hasCachedSkin(),
                 agent.getFriendConnection().isConnected()
         );

@@ -26,6 +26,7 @@ public final class AgentWorldData extends SavedData {
     private long recordedTrainingSamples;
     private CompoundTag pendingRespawnSnapshot = new CompoundTag();
     private long respawnAtTick = -1L;
+    private boolean sleepRuleManaged;
 
     private static UUID createAgentId() {
         UUID generated = UUID.randomUUID();
@@ -65,6 +66,7 @@ public final class AgentWorldData extends SavedData {
                 ? tag.getCompound("PendingRespawnSnapshot").copy()
                 : new CompoundTag();
         data.respawnAtTick = tag.getLong("RespawnAtTick");
+        data.sleepRuleManaged = tag.getBoolean("SleepRuleManaged");
         return data;
     }
 
@@ -87,7 +89,19 @@ public final class AgentWorldData extends SavedData {
             tag.put("PendingRespawnSnapshot", this.pendingRespawnSnapshot.copy());
         }
         tag.putLong("RespawnAtTick", this.respawnAtTick);
+        tag.putBoolean("SleepRuleManaged", this.sleepRuleManaged);
         return tag;
+    }
+
+    public boolean isSleepRuleManaged() {
+        return this.sleepRuleManaged;
+    }
+
+    public void markSleepRuleManaged() {
+        if (!this.sleepRuleManaged) {
+            this.sleepRuleManaged = true;
+            this.setDirty();
+        }
     }
 
     public void scheduleRespawn(CompoundTag snapshot, long tick) {
