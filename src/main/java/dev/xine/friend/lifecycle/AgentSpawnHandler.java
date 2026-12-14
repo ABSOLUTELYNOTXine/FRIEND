@@ -86,12 +86,68 @@ public final class AgentSpawnHandler {
         );
 
         if (!worldData.hasCachedSkin()) {
-            requestSkin(server, worldData, agent);
+            requestSkin(server, worldData, agent, "");
         }
     }
 
-    private static void requestSkin(MinecraftServer server, AgentWorldData worldData, FriendPlayer agent) {
-        SkinProfileFetcher.fetchRandom(agent.getAgentId().getLeastSignificantBits())
+    public static void respawnDeadFriend(MinecraftServer server, FriendPlayer dead, long serverTick) {
+        AgentWorldData worldData = AgentWorldData.get(server);
+        if (!worldData.isRespawnDue(serverTick)) {
+            return;
+        }
+
+        ServerLevel level = dead.serverLevel();
+        Optional<BlockPos> safePosition = SafeSpawnFinder.find(level, dead);
+        if (safePosition.isEmpty()) {
+            ServerPlayer owner = worldData.getTrainingOwnerId() == null
+                    ? null
+                    : server.getPlayerList().getPlayer(worldData.getTrainingOwnerId());
+            if (owner != null && owner.serverLevel() == level) {
+                safePosition = SafeSpawnFinder.find(level, owner);
+            }
+        }
+        if (safePosition.isEmpty()) {
+            worldData.delayRespawn(serverTick + 20L);
+            LOGGER.warn("[FRIEND_RESPAWN] name={} result=postponed reason=no_safe_loaded_position retryTicks=20",
+                    dead.getGameProfile().getName());
+            return;
+        }
+
+        BlockPos position = safePosition.get();
+        String previousSkin = worldData.getSkinSource();
+        GameProfile profile = new GameProfile(dead.getUUID(), dead.getGameProfile().getName());
+        worldData.applyCachedSkin(profile);
+        FriendPlayer replacement = new FriendPlayer(server, level, profile);
+        CompoundTag snapshot = worldData.consumeRespawnSnapshot();
+        replacement.restoreRespawnSnapshot(snapshot);
+
+        float yaw = dead.getYHeadRot();
+        server.getPlayerList().remove(dead);
+        server.getPlayerList().placeNewPlayer(replacement.getFriendConnection(), replacement);
+        replacement.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
+        replacement.setYHeadRot(yaw);
+        replacement.setYBodyRot(yaw);
+        replacement.applySurvivalPhysicsDefaults();
+        worldData.markInitialized(replacement.getUUID(), level.dimension().location().toString());
+
+        LOGGER.info(
+                "[FRIEND_RESPAWN] name={} result=spawned position=({},{},{}) inventoryRestored={} brainRestored=true",
+                replacement.getGameProfile().getName(),
+                position.getX() + 0.5D,
+                position.getY(),
+                position.getZ() + 0.5D,
+                !snapshot.getList("Inventory", Tag.TAG_COMPOUND).isEmpty()
+        );
+        requestSkin(server, worldData, replacement, previousSkin);
+    }
+
+    private static void requestSkin(
+            MinecraftServer server,
+            AgentWorldData worldData,
+            FriendPlayer agent,
+            String excludedSource
+    ) {
+        SkinProfileFetcher.fetchRandom(agent.getAgentId().getLeastSignificantBits(), excludedSource)
                 .whenComplete((skin, error) -> server.execute(() -> {
                     if (error != null) {
                         LOGGER.warn("[FRIEND_SKIN] Could not fetch a skin for {}: {}", agent.getGameProfile().getName(), error.toString());

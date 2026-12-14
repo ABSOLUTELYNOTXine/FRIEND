@@ -9,6 +9,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
 
+import java.util.List;
+
 @Mod.EventBusSubscriber(modid = FriendMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class AgentTickHandler {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -20,13 +22,17 @@ public final class AgentTickHandler {
         }
 
         long serverTick = event.getServer().overworld().getGameTime();
-        for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+        for (ServerPlayer player : List.copyOf(event.getServer().getPlayerList().getPlayers())) {
             if (!(player instanceof FriendPlayer friend)) {
                 continue;
             }
 
             try {
                 friend.tickFriendConnection();
+                if (!friend.isAlive()) {
+                    AgentSpawnHandler.respawnDeadFriend(event.getServer(), friend, serverTick);
+                    continue;
+                }
                 friend.applyDeferredMovement(serverTick);
                 friend.traceDiagnostics(serverTick);
             } catch (RuntimeException exception) {
