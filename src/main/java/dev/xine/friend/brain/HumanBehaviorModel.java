@@ -36,6 +36,10 @@ public final class HumanBehaviorModel {
     private long gameplaySamples;
     private float lastLoss;
     private float averageLoss;
+    private boolean externalWeightsLoaded;
+    private float[] latestInput;
+    private float[] latestTarget;
+    private boolean[] latestMask;
 
     private static final String[] INPUT_NAMES = {
             "health_ratio", "hunger_ratio", "armor_ratio", "grounded",
@@ -89,6 +93,9 @@ public final class HumanBehaviorModel {
             return;
         }
 
+        this.latestInput = input.clone();
+        this.latestTarget = target.clone();
+        this.latestMask = mask.clone();
         TrainingExample example = new TrainingExample(input, target, mask);
         this.remember(example);
         float currentLoss = this.trainOne(example);
@@ -128,7 +135,8 @@ public final class HumanBehaviorModel {
             boolean exploring
     ) {
         if (!exploring || !command.hasMovementTarget()
-                || this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE) {
+                || (!this.externalWeightsLoaded
+                && this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)) {
             return command;
         }
 
@@ -192,6 +200,7 @@ public final class HumanBehaviorModel {
         tag.putLong("InventorySamples", this.inventorySamples);
         tag.putFloat("LastLoss", this.lastLoss);
         tag.putFloat("AverageLoss", this.averageLoss);
+        tag.putBoolean("ExternalWeightsLoaded", this.externalWeightsLoaded);
         tag.putByteArray("Weights", this.packWeights());
         return tag;
     }
@@ -208,7 +217,64 @@ public final class HumanBehaviorModel {
         this.inventorySamples = Math.max(0L, tag.getLong("InventorySamples"));
         this.lastLoss = finiteOrZero(tag.getFloat("LastLoss"));
         this.averageLoss = finiteOrZero(tag.getFloat("AverageLoss"));
+        this.externalWeightsLoaded = tag.getBoolean("ExternalWeightsLoaded");
         this.replay.clear();
+    }
+
+    public boolean loadExternalWeights(byte[] fileBytes) {
+        if (fileBytes == null || fileBytes.length < 28) return false;
+        ByteBuffer buffer = ByteBuffer.wrap(fileBytes).order(ByteOrder.LITTLE_ENDIAN);
+        int magic = buffer.getInt();
+        int inputCount = buffer.getInt();
+        int firstLayerCount = buffer.getInt();
+        int secondLayerCount = buffer.getInt();
+        int outputCount = buffer.getInt();
+        long sourceSamples = buffer.getLong();
+        if (magic != 0x31424846
+                || inputCount != INPUT_COUNT
+                || firstLayerCount != FIRST_LAYER_COUNT
+                || secondLayerCount != SECOND_LAYER_COUNT
+                || outputCount != OUTPUT_COUNT
+                || buffer.remaining() != this.weightByteCount()) {
+            return false;
+        }
+        this.readWeights(buffer);
+        this.externalWeightsLoaded = true;
+        this.gameplaySamples = Math.max(this.gameplaySamples, Math.max(0L, sourceSamples));
+        this.replay.clear();
+        return true;
+    }
+
+    public boolean externalWeightsLoaded() {
+        return this.externalWeightsLoaded;
+    }
+
+    public String latestTrainingExampleJson() {
+        if (this.latestInput == null || this.latestTarget == null || this.latestMask == null) {
+            return "{}";
+        }
+        StringBuilder json = new StringBuilder(1024);
+        json.append("{\"version\":1,\"input\":");
+        appendFloatArray(json, this.latestInput);
+        json.append(",\"target\":");
+        appendFloatArray(json, this.latestTarget);
+        json.append(",\"mask\":[");
+        for (int i = 0; i < this.latestMask.length; i++) {
+            if (i > 0) json.append(',');
+            json.append(this.latestMask[i]);
+        }
+        json.append("]}");
+        return json.toString();
+    }
+
+    private static void appendFloatArray(StringBuilder json, float[] values) {
+        json.append('[');
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) json.append(',');
+            float value = Float.isFinite(values[i]) ? values[i] : 0.0F;
+            json.append(value);
+        }
+        json.append(']');
     }
 
     public static int[] hiddenLayerSizes() {
@@ -222,7 +288,9 @@ public final class HumanBehaviorModel {
                 + ",\"replaySize\":" + this.replay.size()
                 + ",\"lastLoss\":" + this.lastLoss
                 + ",\"averageLoss\":" + this.averageLoss
-                + ",\"inferenceEnabled\":" + (this.gameplaySamples >= MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)
+                + ",\"externalWeightsLoaded\":" + this.externalWeightsLoaded
+                + ",\"inferenceEnabled\":" + (this.externalWeightsLoaded
+                    || this.gameplaySamples >= MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)
                 + "}";
     }
 

@@ -25,6 +25,10 @@ import org.slf4j.Logger;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.IOException;
+import net.minecraftforge.fml.loading.FMLPaths;
 
 public final class FriendPlayer extends ServerPlayer {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -49,6 +53,7 @@ public final class FriendPlayer extends ServerPlayer {
         super(server, level, profile);
         this.agentId = profile.getId();
         this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
+        this.loadExternalBehaviorPolicy();
         this.applySurvivalPhysicsDefaults();
     }
 
@@ -256,6 +261,7 @@ public final class FriendPlayer extends ServerPlayer {
         this.getInventory().selected = Math.max(0, Math.min(8, snapshot.getInt("SelectedSlot")));
         this.getInventory().setChanged();
         this.setHealth(this.getMaxHealth());
+        this.loadExternalBehaviorPolicy();
     }
 
     @Override
@@ -429,6 +435,26 @@ public final class FriendPlayer extends ServerPlayer {
         this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
         if (tag.contains("FriendBrain", Tag.TAG_COMPOUND)) {
             this.brain.loadState(tag.getCompound("FriendBrain"));
+        }
+        this.loadExternalBehaviorPolicy();
+    }
+
+    private void loadExternalBehaviorPolicy() {
+        if (this.brain.externalPolicyLoaded()) return;
+        Path file = FMLPaths.CONFIGDIR.get().resolve("friend").resolve("human-policy.bin");
+        if (!Files.isRegularFile(file)) return;
+        try {
+            boolean loaded = this.brain.loadExternalBehaviorWeights(Files.readAllBytes(file));
+            if (loaded) {
+                LOGGER.info("[FRIEND_POLICY] source={} result=external_weights_loaded",
+                        file.toAbsolutePath());
+            } else {
+                LOGGER.warn("[FRIEND_POLICY] source={} result=invalid_format",
+                        file.toAbsolutePath());
+            }
+        } catch (IOException exception) {
+            LOGGER.warn("[FRIEND_POLICY] source={} result=read_failed message={}",
+                    file.toAbsolutePath(), exception.getMessage());
         }
     }
 }

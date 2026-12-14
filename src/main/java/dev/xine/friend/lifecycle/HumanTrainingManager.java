@@ -107,6 +107,7 @@ public final class HumanTrainingManager {
                     sender.getGameProfile().getName(),
                     perceptionJson,
                     sample,
+                    friend.getFriendBrain().latestTrainingExampleJson(),
                     friend.getFriendBrain().learnedDemonstrationCount(),
                     friend.getFriendBrain().learnedTrainingLoss()
             );
@@ -176,6 +177,7 @@ public final class HumanTrainingManager {
             String playerName,
             String perception,
             HumanActionPacket action,
+            String trainingExample,
             long trainedSamples,
             float trainingLoss
     ) {

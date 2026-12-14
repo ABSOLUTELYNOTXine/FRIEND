@@ -306,6 +306,18 @@ public final class FriendBrain {
         return this.worldSkillMemory.summary();
     }
 
+    public String latestTrainingExampleJson() {
+        return this.humanBehaviorModel.latestTrainingExampleJson();
+    }
+
+    public boolean externalPolicyLoaded() {
+        return this.humanBehaviorModel.externalWeightsLoaded();
+    }
+
+    public boolean loadExternalBehaviorWeights(byte[] bytes) {
+        return this.humanBehaviorModel.loadExternalWeights(bytes);
+    }
+
     public long learnedDemonstrationCount() {
         return this.humanBehaviorModel.trainingSamples();
     }
