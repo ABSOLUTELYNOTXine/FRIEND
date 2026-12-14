@@ -1,0 +1,489 @@
+package dev.xine.friend.brain;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Heightmap;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.nbt.CompoundTag;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+public final class SurvivalTaskController {
+    private static final int MIN_BLUEPRINT_BLOCKS = 12;
+    private static final int MAX_BLUEPRINT_BLOCKS = 80;
+
+    private BlockPos miningTarget;
+    private long miningStartedAt = Long.MIN_VALUE;
+    private long lastSwingTick = Long.MIN_VALUE;
+    private long nextMiningScanTick = Long.MIN_VALUE;
+
+    private BlockPos buildOrigin;
+    private String activeBuildSignature = "";
+    private String completedBuildSignature = "";
+    private long lastPlacementTick = Long.MIN_VALUE;
+
+    public Optional<MotorCommand> tick(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            PerceptionFrame frame,
+            WorldSkillMemory skills,
+            boolean allowWork
+    ) {
+        if (!allowWork || !(actor.level() instanceof ServerLevel level)) {
+            this.resetMining();
+            return Optional.empty();
+        }
+
+        if (skills.craftOneAffordableRecipe(actor, frame.gameTick())) {
+            this.resetMining();
+            return Optional.of(MotorCommand.idle("Repeating a demonstrated crafting recipe"));
+        }
+
+        List<WorldSkillMemory.BlueprintBlock> blueprint = skills.latestBlueprint();
+        if (blueprint.size() >= MIN_BLUEPRINT_BLOCKS && blueprint.size() <= MAX_BLUEPRINT_BLOCKS) {
+            Optional<MotorCommand> build = this.tickBlueprintBuild(
+                    actor, demonstrator, frame, skills, level, blueprint
+            );
+            if (build.isPresent()) return build;
+        } else {
+            this.buildOrigin = null;
+            this.activeBuildSignature = "";
+        }
+
+        return this.tickMining(actor, demonstrator, frame, skills, level);
+    }
+
+    private Optional<MotorCommand> tickBlueprintBuild(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            PerceptionFrame frame,
+            WorldSkillMemory skills,
+            ServerLevel level,
+            List<WorldSkillMemory.BlueprintBlock> blueprint
+    ) {
+        String signature = blueprintSignature(blueprint);
+        if (signature.equals(this.completedBuildSignature)) {
+            this.buildOrigin = null;
+            this.activeBuildSignature = "";
+            return Optional.empty();
+        }
+
+        if (!skills.hasMaterialsForBlueprint(actor, blueprint)) {
+            this.buildOrigin = null;
+            this.activeBuildSignature = "";
+            return Optional.empty();
+        }
+
+        if (!signature.equals(this.activeBuildSignature) || this.buildOrigin == null) {
+            this.buildOrigin = this.findBuildOrigin(actor, demonstrator, level, blueprint);
+            this.activeBuildSignature = signature;
+            if (this.buildOrigin == null) return Optional.empty();
+        }
+
+        if (this.lastPlacementTick != Long.MIN_VALUE && frame.gameTick() - this.lastPlacementTick < 3L) {
+            return Optional.of(MotorCommand.idle("Continuing a learned construction pattern"));
+        }
+
+        for (WorldSkillMemory.BlueprintBlock block : blueprint) {
+            BlockPos target = this.buildOrigin.offset(block.dx(), block.dy(), block.dz());
+            String currentId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(target).getBlock()).toString();
+            if (currentId.equals(block.blockId())) continue;
+            if (!level.isEmptyBlock(target)) {
+                this.buildOrigin = null;
+                this.activeBuildSignature = "";
+                return Optional.empty();
+            }
+
+            String itemId = skills.itemForPlacedBlock(block.blockId());
+            int slot = findHotbarItem(actor, itemId);
+            if (slot < 0) {
+                this.buildOrigin = null;
+                this.activeBuildSignature = "";
+                return Optional.empty();
+            }
+
+            SupportHit support = findSupport(level, target);
+            if (support == null) {
+                return Optional.of(this.moveToward(
+                        frame, target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
+                        "Finding a place to continue the learned base"
+                ));
+            }
+
+            double distance = actor.distanceToSqr(Vec3.atCenterOf(support.position()));
+            if (distance > 20.25D) {
+                return Optional.of(this.moveToward(
+                        frame, target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
+                        "Moving to the next block in a learned base"
+                ));
+            }
+
+            selectHotbarSlot(actor, slot);
+            ItemStack held = actor.getMainHandItem();
+            BlockHitResult hit = new BlockHitResult(
+                    Vec3.atCenterOf(support.position()),
+                    support.face(),
+                    support.position(),
+                    false
+            );
+            var result = held.useOn(new UseOnContext(actor, InteractionHand.MAIN_HAND, hit));
+            if (result.consumesAction()) {
+                actor.swing(InteractionHand.MAIN_HAND);
+                actor.inventoryMenu.broadcastChanges();
+                this.lastPlacementTick = frame.gameTick();
+                return Optional.of(new MotorCommand(
+                        0.0F, 0.0F, false, false, false,
+                        true,
+                        yawTo(frame.self().position(), target.getX() + 0.5D, target.getZ() + 0.5D),
+                        pitchTo(frame.self().position(), target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D),
+                        null,
+                        "Placing a block from a demonstrated construction pattern",
+                        false,
+                        0.0F
+                ));
+            }
+            return Optional.of(MotorCommand.idle("Adjusting the placement angle for a learned build"));
+        }
+
+        this.completedBuildSignature = signature;
+        this.buildOrigin = null;
+        this.activeBuildSignature = "";
+        return Optional.of(MotorCommand.idle("Finished constructing a copy of the observed base"));
+    }
+
+    private BlockPos findBuildOrigin(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            ServerLevel level,
+            List<WorldSkillMemory.BlueprintBlock> blueprint
+    ) {
+        BlockPos center = actor.blockPosition();
+        for (int radius = 8; radius <= 18; radius += 2) {
+            for (int direction = 0; direction < 24; direction++) {
+                double angle = direction * (Math.PI * 2.0D / 24.0D);
+                int x = center.getX() + (int) Math.round(Math.cos(angle) * radius);
+                int z = center.getZ() + (int) Math.round(Math.sin(angle) * radius);
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                BlockPos origin = new BlockPos(x, y, z);
+                if (demonstrator != null
+                        && demonstrator.distanceToSqr(Vec3.atCenterOf(origin)) < 144.0D) {
+                    continue;
+                }
+                if (this.isBuildSiteValid(level, origin, blueprint)) return origin;
+            }
+        }
+        return null;
+    }
+
+    private boolean isBuildSiteValid(
+            ServerLevel level,
+            BlockPos origin,
+            List<WorldSkillMemory.BlueprintBlock> blueprint
+    ) {
+        Set<Long> blueprintPositions = new HashSet<>();
+        for (WorldSkillMemory.BlueprintBlock block : blueprint) {
+            blueprintPositions.add(origin.offset(block.dx(), block.dy(), block.dz()).asLong());
+        }
+        for (WorldSkillMemory.BlueprintBlock block : blueprint) {
+            BlockPos target = origin.offset(block.dx(), block.dy(), block.dz());
+            if (!level.isEmptyBlock(target)) return false;
+            BlockPos below = target.below();
+            boolean lowerBlueprintBlock = blueprintPositions.contains(below.asLong());
+            if (!lowerBlueprintBlock && !level.getBlockState(below).isSolidRender(level, below)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Optional<MotorCommand> tickMining(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            PerceptionFrame frame,
+            WorldSkillMemory skills,
+            ServerLevel level
+    ) {
+        if (this.miningTarget == null
+                || !level.getBlockState(this.miningTarget).isAir()
+                || frame.gameTick() >= this.nextMiningScanTick) {
+            this.miningTarget = this.findMiningTarget(actor, demonstrator, frame, skills, level);
+            this.nextMiningScanTick = frame.gameTick() + 20L;
+            this.miningStartedAt = Long.MIN_VALUE;
+        }
+        if (this.miningTarget == null) return Optional.empty();
+
+        BlockPos target = this.miningTarget;
+        BlockState state = level.getBlockState(target);
+        if (state.isAir() || state.getDestroySpeed(level, target) < 0.0F) {
+            this.resetMining();
+            return Optional.empty();
+        }
+
+        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        if (!equipLearnedTool(actor, skills.preferredToolFor(blockId), state)) {
+            this.resetMining();
+            return Optional.empty();
+        }
+
+        Vec3 targetCenter = Vec3.atCenterOf(target);
+        double distance = actor.getEyePosition().distanceTo(targetCenter);
+        if (distance > 4.55D) {
+            this.miningStartedAt = Long.MIN_VALUE;
+            return Optional.of(this.moveToward(
+                    frame, targetCenter.x, targetCenter.y, targetCenter.z,
+                    "Approaching a resource block learned from the player"
+            ));
+        }
+
+        HitResult sight = level.clip(new ClipContext(
+                actor.getEyePosition(),
+                targetCenter,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                actor
+        ));
+        if (!(sight instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(target)) {
+            this.resetMining();
+            return Optional.empty();
+        }
+
+        if (this.miningStartedAt == Long.MIN_VALUE) {
+            this.miningStartedAt = frame.gameTick();
+        }
+        if (this.lastSwingTick == Long.MIN_VALUE || frame.gameTick() - this.lastSwingTick >= 5L) {
+            actor.swing(InteractionHand.MAIN_HAND);
+            this.lastSwingTick = frame.gameTick();
+        }
+
+        float hardness = state.getDestroySpeed(level, target);
+        float speed = Math.max(0.1F, actor.getMainHandItem().getDestroySpeed(state));
+        long requiredTicks = Math.max(5L, Math.min(240L, (long) Math.ceil(70.0D * hardness / speed)));
+        if (frame.gameTick() - this.miningStartedAt >= requiredTicks) {
+            ItemStack tool = actor.getMainHandItem();
+            boolean destroyed = level.destroyBlock(target, true, actor);
+            if (destroyed) {
+                if (tool.isDamageableItem()) {
+                    tool.hurtAndBreak(1, actor, entity -> entity.broadcastBreakEvent(InteractionHand.MAIN_HAND));
+                }
+                this.resetMining();
+                this.nextMiningScanTick = frame.gameTick() + 12L;
+                return Optional.of(MotorCommand.idle("Finished mining a demonstrated resource block"));
+            }
+            this.resetMining();
+            return Optional.empty();
+        }
+
+        return Optional.of(new MotorCommand(
+                0.0F, 0.0F, false, false, false,
+                true,
+                yawTo(frame.self().position(), targetCenter.x, targetCenter.z),
+                pitchTo(frame.self().position(), targetCenter.x, targetCenter.y, targetCenter.z),
+                null,
+                "Mining a resource with a demonstrated tool choice",
+                false,
+                0.0F
+        ));
+    }
+
+    private BlockPos findMiningTarget(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            PerceptionFrame frame,
+            WorldSkillMemory skills,
+            ServerLevel level
+    ) {
+        List<String> knownBlocks = skills.knownMinedBlockIds();
+        if (knownBlocks.isEmpty()) return null;
+        Set<String> known = Set.copyOf(knownBlocks);
+        BlockPos center = actor.blockPosition();
+        BlockPos best = null;
+        double bestScore = Double.POSITIVE_INFINITY;
+        for (BlockPos mutable : BlockPos.betweenClosed(
+                center.offset(-10, -3, -10),
+                center.offset(10, 3, 10)
+        )) {
+            BlockPos pos = mutable.immutable();
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || state.getDestroySpeed(level, pos) < 0.0F) continue;
+            String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            if (!known.contains(blockId) || skills.wasRecentlyPlacedAt(pos.asLong())) continue;
+            double distanceSq = actor.distanceToSqr(Vec3.atCenterOf(pos));
+            if (distanceSq > 144.0D) continue;
+            if (demonstrator != null && demonstrator.distanceToSqr(Vec3.atCenterOf(pos)) < 64.0D) continue;
+            Vec3 eye = actor.getEyePosition();
+            Vec3 target = Vec3.atCenterOf(pos);
+            HitResult hit = level.clip(new ClipContext(
+                    eye, target, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, actor
+            ));
+            if (!(hit instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(pos)) continue;
+            double score = Math.sqrt(distanceSq) - Math.min(3.0D, skills.observedBreakCount(blockId) * 0.08D);
+            if (score < bestScore) {
+                bestScore = score;
+                best = pos;
+            }
+        }
+        return best;
+    }
+
+    private MotorCommand moveToward(
+            PerceptionFrame frame,
+            double targetX,
+            double targetY,
+            double targetZ,
+            String description
+    ) {
+        WorldVector difference = new WorldVector(
+                targetX - frame.self().position().x(),
+                targetY - frame.self().position().y(),
+                targetZ - frame.self().position().z()
+        );
+        float targetYaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
+        float desiredYaw = PlanExecutor.steerAroundVisibleObstacles(frame.self(), frame.blocks(), targetYaw);
+        float yawError = Mth.wrapDegrees(desiredYaw - frame.self().yaw());
+        float absoluteYaw = Math.abs(yawError);
+        float forward = absoluteYaw < 78.0F ? 0.88F : absoluteYaw < 115.0F ? 0.18F : 0.0F;
+        float strafe = absoluteYaw > 18.0F && absoluteYaw < 72.0F
+                ? Math.copySign(0.20F, yawError)
+                : 0.0F;
+        boolean jump = absoluteYaw < 65.0F && difference.y() > 0.8D && frame.self().onGround();
+        double horizontal = Math.max(0.1D, difference.horizontalLength());
+        float pitch = (float) -Math.toDegrees(Math.atan2(difference.y(), horizontal));
+        return new MotorCommand(
+                forward,
+                strafe,
+                jump,
+                false,
+                forward > 0.6F && absoluteYaw < 12.0F && horizontal > 8.0D,
+                true,
+                desiredYaw,
+                pitch,
+                null,
+                description,
+                true,
+                desiredYaw
+        );
+    }
+
+    private static boolean equipLearnedTool(ServerPlayer actor, String learnedTool, BlockState state) {
+        int selected = -1;
+        float bestSpeed = -1.0F;
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            if (!learnedTool.isBlank() && learnedTool.equals(itemId)) {
+                selectHotbarSlot(actor, slot);
+                return true;
+            }
+            float speed = stack.getDestroySpeed(state);
+            if (speed > bestSpeed) {
+                bestSpeed = speed;
+                selected = slot;
+            }
+        }
+        if (selected >= 0) {
+            selectHotbarSlot(actor, selected);
+            return true;
+        }
+        return learnedTool.isBlank();
+    }
+
+    private static int findHotbarItem(ServerPlayer actor, String itemId) {
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (!stack.isEmpty()
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(itemId)) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    private static void selectHotbarSlot(ServerPlayer actor, int slot) {
+        if (slot < 0 || slot > 8 || actor.getInventory().selected == slot) return;
+        actor.getInventory().selected = slot;
+        actor.connection.send(new ClientboundSetCarriedItemPacket(slot));
+    }
+
+    private static SupportHit findSupport(ServerLevel level, BlockPos target) {
+        for (Direction face : Direction.values()) {
+            BlockPos support = target.relative(face.getOpposite());
+            if (level.getBlockState(support).isSolidRender(level, support)) {
+                return new SupportHit(support, face);
+            }
+        }
+        return null;
+    }
+
+    private static float yawTo(WorldVector self, double targetX, double targetZ) {
+        return (float) Math.toDegrees(Math.atan2(
+                -(targetX - self.x()),
+                targetZ - self.z()
+        ));
+    }
+
+    private static float pitchTo(WorldVector self, double targetX, double targetY, double targetZ) {
+        double dx = targetX - self.x();
+        double dy = targetY - self.y() - 1.4D;
+        double dz = targetZ - self.z();
+        return (float) -Math.toDegrees(Math.atan2(dy, Math.max(0.1D, Math.sqrt(dx * dx + dz * dz))));
+    }
+
+    private static String blueprintSignature(List<WorldSkillMemory.BlueprintBlock> blueprint) {
+        StringBuilder signature = new StringBuilder();
+        for (WorldSkillMemory.BlueprintBlock block : blueprint) {
+            signature.append(block.blockId()).append('@')
+                    .append(block.dx()).append(',')
+                    .append(block.dy()).append(',')
+                    .append(block.dz()).append(';');
+        }
+        return signature.toString();
+    }
+
+    private void resetMining() {
+        this.miningTarget = null;
+        this.miningStartedAt = Long.MIN_VALUE;
+    }
+
+    public CompoundTag saveState() {
+        CompoundTag tag = new CompoundTag();
+        if (this.miningTarget != null) tag.putLong("MiningTarget", this.miningTarget.asLong());
+        tag.putLong("MiningStartedAt", this.miningStartedAt);
+        tag.putLong("LastSwingTick", this.lastSwingTick);
+        tag.putLong("NextMiningScanTick", this.nextMiningScanTick);
+        if (this.buildOrigin != null) tag.putLong("BuildOrigin", this.buildOrigin.asLong());
+        tag.putString("ActiveBuildSignature", this.activeBuildSignature);
+        tag.putString("CompletedBuildSignature", this.completedBuildSignature);
+        tag.putLong("LastPlacementTick", this.lastPlacementTick);
+        return tag;
+    }
+
+    public void loadState(CompoundTag tag) {
+        this.miningTarget = tag.contains("MiningTarget") ? BlockPos.of(tag.getLong("MiningTarget")) : null;
+        this.miningStartedAt = tag.getLong("MiningStartedAt");
+        this.lastSwingTick = tag.getLong("LastSwingTick");
+        this.nextMiningScanTick = tag.getLong("NextMiningScanTick");
+        this.buildOrigin = tag.contains("BuildOrigin") ? BlockPos.of(tag.getLong("BuildOrigin")) : null;
+        this.activeBuildSignature = tag.getString("ActiveBuildSignature");
+        this.completedBuildSignature = tag.getString("CompletedBuildSignature");
+        this.lastPlacementTick = tag.getLong("LastPlacementTick");
+    }
+
+    private record SupportHit(BlockPos position, Direction face) {
+    }
+}

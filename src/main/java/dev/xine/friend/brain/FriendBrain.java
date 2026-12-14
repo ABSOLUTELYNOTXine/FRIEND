@@ -2,6 +2,7 @@ package dev.xine.friend.brain;
 
 import com.google.gson.Gson;
 import dev.xine.friend.motor.InputFrame;
+import dev.xine.friend.lifecycle.AgentWorldData;
 import dev.xine.friend.motor.ReactionDelayModel;
 import dev.xine.friend.motor.ReactionKind;
 import dev.xine.friend.motor.ReactionScheduler;
@@ -26,6 +27,7 @@ public final class FriendBrain {
     private final NeuralPolicy neuralPolicy = new NeuralPolicy();
     private final HumanBehaviorModel humanBehaviorModel;
     private final WorldSkillMemory worldSkillMemory = new WorldSkillMemory();
+    private final SurvivalTaskController survivalTaskController = new SurvivalTaskController();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -165,6 +167,29 @@ public final class FriendBrain {
             this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
             this.progressMonitor.reset();
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
+        }
+
+        boolean survivalGoalAllowed = this.currentGoal == null
+                || this.currentGoal.type() == GoalType.EXPLORE
+                || this.currentGoal.type() == GoalType.IDLE;
+        if (actor != null && survivalGoalAllowed) {
+            ServerPlayer demonstrator = null;
+            if (actor.getServer() != null) {
+                UUID ownerId = AgentWorldData.get(actor.getServer()).getTrainingOwnerId();
+                if (ownerId != null) {
+                    demonstrator = actor.getServer().getPlayerList().getPlayer(ownerId);
+                }
+            }
+            Optional<MotorCommand> survivalCommand = this.survivalTaskController.tick(
+                    actor,
+                    demonstrator,
+                    frame,
+                    this.worldSkillMemory,
+                    true
+            );
+            if (survivalCommand.isPresent()) {
+                command = survivalCommand.get();
+            }
         }
 
         boolean attentionEngaged = command.hasLookTarget();
@@ -583,6 +608,7 @@ public final class FriendBrain {
         root.put("GoalSelector", this.goalSelector.saveState());
         root.put("HumanBehaviorModel", this.humanBehaviorModel.saveState());
         root.put("WorldSkillMemory", this.worldSkillMemory.saveState());
+        root.put("SurvivalTaskController", this.survivalTaskController.saveState());
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
         root.putFloat("LastDamageAmount", this.lastDamageAmount);
@@ -658,6 +684,9 @@ public final class FriendBrain {
         }
         if (root.contains("WorldSkillMemory", Tag.TAG_COMPOUND)) {
             this.worldSkillMemory.loadState(root.getCompound("WorldSkillMemory"));
+        }
+        if (root.contains("SurvivalTaskController", Tag.TAG_COMPOUND)) {
+            this.survivalTaskController.loadState(root.getCompound("SurvivalTaskController"));
         }
 
         this.currentGoal = null;

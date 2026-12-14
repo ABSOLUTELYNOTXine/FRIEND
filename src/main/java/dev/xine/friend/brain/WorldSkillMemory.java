@@ -154,6 +154,20 @@ public final class WorldSkillMemory {
         return item == null || item.isBlank() ? normalize(blockId) : item;
     }
 
+    public boolean hasMaterialsForBlueprint(
+            ServerPlayer actor,
+            List<BlueprintBlock> blueprint
+    ) {
+        Map<String, Integer> required = new HashMap<>();
+        for (BlueprintBlock block : blueprint) {
+            required.merge(this.itemForPlacedBlock(block.blockId()), 1, Integer::sum);
+        }
+        for (Map.Entry<String, Integer> entry : required.entrySet()) {
+            if (countItem(actor, entry.getKey()) < entry.getValue()) return false;
+        }
+        return true;
+    }
+
     public boolean wasRecentlyPlacedAt(long packedPosition) {
         return this.recentPlacements.stream().anyMatch(placement ->
                 BlockPos.asLong(placement.x(), placement.y(), placement.z()) == packedPosition
