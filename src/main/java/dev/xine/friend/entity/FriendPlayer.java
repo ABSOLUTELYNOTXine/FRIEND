@@ -143,6 +143,12 @@ public final class FriendPlayer extends ServerPlayer {
     @Override
     public boolean hurt(DamageSource source, float amount) {
         if (this.respawnScheduled) {
+            LOGGER.info(
+                    "[FRIEND_DAMAGE_BLOCKED] name={} reason=respawn_pending source={} amount={}",
+                    this.getGameProfile().getName(),
+                    source.getMsgId(),
+                    amount
+            );
             return false;
         }
         float healthBefore = this.getHealth();
@@ -162,7 +168,7 @@ public final class FriendPlayer extends ServerPlayer {
             );
         }
         LOGGER.info(
-                "[FRIEND_DAMAGE] name={} source={} amount={} accepted={} health={}->{} alive={} invulnerable={} spectator={}",
+                "[FRIEND_DAMAGE] name={} source={} amount={} accepted={} health={}->{} alive={} invulnerable={} sourceImmune={} respawnPending={} spectator={}",
                 this.getGameProfile().getName(),
                 source.getMsgId(),
                 amount,
@@ -171,6 +177,8 @@ public final class FriendPlayer extends ServerPlayer {
                 this.getHealth(),
                 this.isAlive(),
                 this.isInvulnerable(),
+                this.isInvulnerableTo(source),
+                this.respawnScheduled,
                 this.isSpectator()
         );
         return accepted;

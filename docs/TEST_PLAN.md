@@ -95,3 +95,15 @@ Required fix:
 - Remove the pickaxe after the wooden-tool stage: it must not obtain cobblestone from stone with an empty hand.
 - Place stone below and around the agent: it must not mine directly beneath itself or create exploratory shafts.
 - Record active goal, missing resources, target block, selected tool, break result, loot result and inventory delta for every autonomous task.
+
+
+## Sprint and combat regression tests
+
+- Explicit sprint from the planner must not be cancelled solely because recurrent movementDrive is low.
+- Sprint must still be false without forward input.
+- PVE hostile mobs should create a combat/defense decision, not an endless unqualified retreat.
+- Passive animals must not be attacked outside an explicit food/resource goal.
+- PVP players remain neutral by default; merely approaching or looking must not initiate combat.
+- A confirmed attacker may trigger defensive PVP only when the world/server permits it.
+- Combat success is measured by accepted damage, not by swing animation.
+- Repeated attacks during vanilla invulnerability frames must not be counted as successful hits.

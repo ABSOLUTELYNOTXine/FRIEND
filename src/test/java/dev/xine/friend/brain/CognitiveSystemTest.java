@@ -21,6 +21,80 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void neuralModulationDoesNotCancelAnExplicitSprintCommand() {
+        NeuralPolicy policy = new NeuralPolicy();
+        NeuralPolicy.NeuralDecision lowMovementDrive = new NeuralPolicy.NeuralDecision(
+                0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 0.0F, 0.0F
+        );
+        SelfState self = new SelfState(
+                WorldVector.ZERO,
+                0.0F,
+                0.0F,
+                20.0F,
+                20.0F,
+                true,
+                false,
+                "overworld"
+        );
+        MotorCommand requestedSprint = new MotorCommand(
+                0.9F,
+                0.0F,
+                false,
+                false,
+                true,
+                true,
+                0.0F,
+                0.0F,
+                null,
+                "test sprint",
+                true,
+                0.0F
+        );
+
+        MotorCommand result = policy.modulate(requestedSprint, lowMovementDrive, self);
+
+        assertTrue(result.sprint());
+    }
+
+    @Test
+    void neuralModulationDoesNotSprintWithoutForwardMotion() {
+        NeuralPolicy policy = new NeuralPolicy();
+        NeuralPolicy.NeuralDecision highMovementDrive = new NeuralPolicy.NeuralDecision(
+                0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+                0.0F, 0.0F, 0.0F, 0.0F
+        );
+        SelfState self = new SelfState(
+                WorldVector.ZERO,
+                0.0F,
+                0.0F,
+                20.0F,
+                20.0F,
+                true,
+                false,
+                "overworld"
+        );
+        MotorCommand idleSprint = new MotorCommand(
+                0.0F,
+                0.0F,
+                false,
+                false,
+                true,
+                false,
+                0.0F,
+                0.0F,
+                null,
+                "test",
+                false,
+                0.0F
+        );
+
+        MotorCommand result = policy.modulate(idleSprint, highMovementDrive, self);
+
+        assertFalse(result.sprint());
+    }
+
+    @Test
     void legacyRecurrentStateLoadsIntoExpandedNetwork() {
         CompoundTag legacy = new CompoundTag();
         legacy.putFloat("Neuron0", 0.35F);

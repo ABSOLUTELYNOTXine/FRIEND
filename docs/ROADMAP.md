@@ -104,3 +104,12 @@ Progression is a dependency-driven planner, not a fixed script and not a list of
 ## M3.6 — Verified outcomes
 
 Track block destruction, valid loot generation, item pickup, crafting result, armor equip and eating as separate outcomes. Low-level imitation learns player input; a symbolic task planner handles long-term survival dependencies and safety.
+
+
+## M4 — PVE/PVP combat
+
+- Implement a dedicated combat state and executor; current hostile behavior only escapes.
+- PVE: classify active threats, evaluate equipment/health/escape route, equip weapons, attack using vanilla cooldown/reach and block with an available shield.
+- PVP: neutral by default; defensive response only after confirmed hostile damage and when world PVP is enabled; sparring requires an explicitly approved target.
+- Keep combat outcomes separate: attempt, accepted hit, damage, kill and durability loss.
+- Integrate combat priority with escape, hunger, gathering and social behavior.

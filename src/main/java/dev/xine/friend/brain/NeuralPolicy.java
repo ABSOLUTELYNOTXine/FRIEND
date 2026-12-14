@@ -266,7 +266,7 @@ public final class NeuralPolicy {
                 strafe,
                 jump,
                 command.sneak(),
-                command.sprint() && decision.movementDrive() > 0.48F,
+                command.sprint() && forward > 0.1F,
                 command.hasLookTarget(),
                 command.lookYaw(),
                 command.lookPitch(),
