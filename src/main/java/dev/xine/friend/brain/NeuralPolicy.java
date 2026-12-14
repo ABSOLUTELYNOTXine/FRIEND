@@ -255,7 +255,10 @@ public final class NeuralPolicy {
             strafe *= gait;
         }
 
-        boolean sprint = command.sprint();
+        boolean sprint = command.sprint()
+                && forward > 0.5F
+                && self.onGround()
+                && !self.inWater();
 
         return new MotorCommand(
                 forward,
