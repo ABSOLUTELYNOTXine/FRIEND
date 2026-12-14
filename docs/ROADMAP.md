@@ -74,3 +74,33 @@ Status: first recurrent controller committed for compilation, tests and in-game 
 - Use Java 17 and Forge 1.20.1.
 - A successful build only verifies compile/tests, not in-game behaviour.
 - Each milestone needs a reproducible in-game test.
+
+
+## M3 — Complete player actions and survival inventory
+
+Keep and use the native ServerPlayer inventory. Do not create a parallel fake inventory.
+
+- Preserve and reason about all 41 vanilla inventory slots: main inventory, hotbar, armor and offhand.
+- Use the standard 2×2 player crafting grid and result slot for recipes that fit it.
+- Use a crafting table and its 3×3 grid only when a recipe requires it.
+- Resolve recipes through Minecraft's RecipeManager and verify results before consuming resources.
+- Equip armor according to protection, durability and slot value; use offhand for a shield or utility item when appropriate.
+- Read food level and saturation; find, select and eat safe food at sensible thresholds.
+- Keep slot moves, crafting, equipment and item use inside vanilla container rules.
+
+## M3.5 — Goal-driven survival progression
+
+Progression is a dependency-driven planner, not a fixed script and not a list of blocks that the player once broke.
+
+- Maintain a persistent inventory/resource ledger and current progression stage.
+- Derive goals from actual needs: basic tools, crafting table, stone tools, furnace, fuel, food, shelter, lighting, armor and later materials.
+- Plan backwards from a chosen goal to its recipe, missing ingredients and safe resource targets.
+- Gather only what the active goal requires, then verify that the expected items entered inventory.
+- Choose tools by block and harvest requirements; never force drops.
+- Do not mine the block below the agent or create vertical shafts as a side effect. Downward mining stays disabled until a deliberate safe mine-route task exists.
+- Prioritize food and safety when hunger, health, time or threats demand it.
+- Persist active goal, progression stage and recovery state across saves and respawns.
+
+## M3.6 — Verified outcomes
+
+Track block destruction, valid loot generation, item pickup, crafting result, armor equip and eating as separate outcomes. Low-level imitation learns player input; a symbolic task planner handles long-term survival dependencies and safety.

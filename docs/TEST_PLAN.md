@@ -79,3 +79,17 @@ Required fix:
 3. Give it a suitable pickaxe and verify a normal stone drop.
 4. Check whether it continues creating separate holes or instead uses a safe, coherent mining route.
 5. Verify that `npcMine` distinguishes successful block breaking from successful item drops and pickups.
+
+
+## Inventory and survival progression validation
+
+- Confirm the native 41-slot Player inventory preserves hotbar, main inventory, armor and offhand.
+- Confirm the default player inventory menu exposes the standard 2×2 crafting grid and result slot.
+- Craft a 2×2 recipe through its actual result slot and verify ingredient consumption and output insertion.
+- Verify 3×3 recipes require a crafting table.
+- Verify armor and offhand items occupy their correct slots.
+- Verify hunger and saturation are monitored and the agent eats available food at a sensible threshold.
+- Give the agent wood but no stone: it should derive the missing prerequisite chain and craft a wooden pickaxe before seeking stone.
+- Remove the pickaxe after the wooden-tool stage: it must not obtain cobblestone from stone with an empty hand.
+- Place stone below and around the agent: it must not mine directly beneath itself or create exploratory shafts.
+- Record active goal, missing resources, target block, selected tool, break result, loot result and inventory delta for every autonomous task.
