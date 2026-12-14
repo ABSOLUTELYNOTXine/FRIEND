@@ -246,8 +246,10 @@ public final class FriendBrain {
         }
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
-                this.humanBehaviorModel.predictedAttack(),
-                this.humanBehaviorModel.predictedUse(),
+                this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE
+                        ? this.humanBehaviorModel.predictedAttack() : false,
+                this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE
+                        ? this.humanBehaviorModel.predictedUse() : false,
                 selectedSlot,
                 0.0F,
                 0.0F
