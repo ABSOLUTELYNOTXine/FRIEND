@@ -31,6 +31,7 @@ public final class HumanBehaviorModel {
     private static final int REPLAY_CAPACITY = 512;
     private static final float LEARNING_RATE = 0.00045F;
     private static final float MAX_GRADIENT = 1.5F;
+    private static final float CAMERA_SAMPLE_INTERVAL_TICKS = 4.0F;
 
     private final float[][] firstWeights = new float[FIRST_LAYER_COUNT][INPUT_COUNT];
     private final float[] firstBias = new float[FIRST_LAYER_COUNT];
@@ -223,25 +224,30 @@ public final class HumanBehaviorModel {
         }
 
         float[] prediction = this.predict(frame, actor);
-        float blend = 0.18F;
-        boolean hasMovementTarget = command.hasMovementTarget();
+        float imitationConfidence = clamp(
+                (float) (this.gameplaySamples - MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE) / 4000.0F,
+                0.0F,
+                1.0F
+        );
+        float movementBlend = 0.40F + imitationConfidence * 0.25F;
+        float cameraBlend = 0.45F + imitationConfidence * 0.35F;
 
-        float forward = command.forward();
-        float strafe = command.strafe();
-        boolean jump = command.jump();
-        boolean sneak = command.sneak();
-        boolean sprint = command.sprint();
+        float forward = clamp(
+                command.forward() * (1.0F - movementBlend) + prediction[0] * movementBlend,
+                -1.0F,
+                1.0F
+        );
+        float strafe = clamp(
+                command.strafe() * (1.0F - movementBlend) + prediction[1] * movementBlend,
+                -1.0F,
+                1.0F
+        );
+        boolean jump = command.jump() || (frame.self().onGround() && prediction[2] > 0.35F);
+        boolean sneak = command.sneak() || prediction[3] > 0.45F;
+        boolean sprint = command.sprint() || (forward > 0.15F && prediction[4] > 0.35F);
 
-        if (hasMovementTarget) {
-            forward = clamp(command.forward() * (1.0F - blend) + prediction[0] * blend, -1.0F, 1.0F);
-            strafe = clamp(command.strafe() * (1.0F - blend) + prediction[1] * blend, -1.0F, 1.0F);
-            jump = jump || (frame.self().onGround() && prediction[2] > 0.35F);
-            sneak = sneak || prediction[3] > 0.45F;
-            sprint = sprint || (forward > 0.15F && prediction[4] > 0.35F);
-        }
-
-        float predictedYawDelta = clamp(prediction[11] * 90.0F, -18.0F, 18.0F) * 0.045F;
-        float predictedPitchDelta = clamp(prediction[12] * 45.0F, -10.0F, 10.0F) * 0.045F;
+        float predictedYawDelta = perTickImitationDelta(prediction[11], 90.0F, 18.0F, cameraBlend);
+        float predictedPitchDelta = perTickImitationDelta(prediction[12], 45.0F, 10.0F, cameraBlend);
         float baseLookYaw = command.hasLookTarget()
                 ? command.lookYaw()
                 : actor == null ? frame.self().yaw() : actor.getYHeadRot();
@@ -265,7 +271,7 @@ public final class HumanBehaviorModel {
                 hasLookTarget ? learnedLookPitch : command.lookPitch(),
                 command.focusEntityId(),
                 command.description() + (learnedCameraMotion ? " [human camera blend]" : ""),
-                hasMovementTarget,
+                command.hasMovementTarget(),
                 command.movementYaw()
         );
     }
@@ -391,6 +397,20 @@ public final class HumanBehaviorModel {
         }
         json.append("]}");
         return json.toString();
+    }
+
+    static float perTickImitationDelta(
+            float normalizedPrediction,
+            float degreesPerUnit,
+            float maximumSampleDelta,
+            float blend
+    ) {
+        float sampleDelta = clamp(
+                normalizedPrediction * degreesPerUnit,
+                -maximumSampleDelta,
+                maximumSampleDelta
+        );
+        return sampleDelta / CAMERA_SAMPLE_INTERVAL_TICKS * clamp(blend, 0.0F, 1.0F);
     }
 
     private static void appendFloatArray(StringBuilder json, float[] values) {

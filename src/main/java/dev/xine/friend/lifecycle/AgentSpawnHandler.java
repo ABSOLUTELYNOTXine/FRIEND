@@ -58,9 +58,6 @@ public final class AgentSpawnHandler {
         UUID agentId = worldData.getAgentId();
         ServerPlayer existingAgent = server.getPlayerList().getPlayer(agentId);
         if (existingAgent != null) {
-            if (existingAgent instanceof FriendPlayer friend && worldData.hasPendingRespawn()) {
-                friend.restorePendingRespawnState();
-            }
             return;
         }
 
@@ -139,21 +136,51 @@ public final class AgentSpawnHandler {
         }
 
         BlockPos position = safePosition.get();
-        String previousSkin = worldData.getSkinSource();
-        CompoundTag snapshot = worldData.consumeRespawnSnapshot();
+        CompoundTag snapshot = worldData.copyPendingRespawnSnapshot();
         float yaw = friend.getYHeadRot();
-        friend.completeScheduledRespawn(snapshot, position, yaw);
-        worldData.markInitialized(friend.getUUID(), level.dimension().location().toString());
+        GameProfile profile = new GameProfile(worldData.getAgentId(), friend.getGameProfile().getName());
+        worldData.applyCachedSkin(profile);
 
+        FriendPlayer replacement = new FriendPlayer(server, level, profile);
+        replacement.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
+        replacement.setYRot(yaw);
+        replacement.setYHeadRot(yaw);
+        replacement.setYBodyRot(yaw);
+        replacement.setXRot(0.0F);
+
+        PlayerList playerList = server.getPlayerList();
+        int oldEntityId = friend.getId();
+        playerList.remove(friend);
+        playerList.placeNewPlayer(replacement.getFriendConnection(), replacement);
+
+        replacement.restoreRespawnSnapshot(snapshot);
+        replacement.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
+        replacement.setYRot(yaw);
+        replacement.setYHeadRot(yaw);
+        replacement.setYBodyRot(yaw);
+        replacement.setXRot(0.0F);
+        replacement.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        replacement.applySurvivalPhysicsDefaults();
+        replacement.inventoryMenu.broadcastChanges();
+
+        worldData.consumeRespawnSnapshot();
+        worldData.markInitialized(replacement.getUUID(), level.dimension().location().toString());
+
+        boolean inventoryRestored = !snapshot.getList("Inventory", Tag.TAG_COMPOUND).isEmpty();
         LOGGER.info(
-                "[FRIEND_RESPAWN] name={} result=revived_same_entity position=({},{},{}) inventoryRestored={} brainRestored=true loggedInAgain=false",
-                friend.getGameProfile().getName(),
+                "[FRIEND_RESPAWN] name={} result=replaced_player oldEntityId={} newEntityId={} sameProfileUuid=true position=({},{},{}) inventoryRestored={} brainRestored=true freshConnection=true",
+                replacement.getGameProfile().getName(),
+                oldEntityId,
+                replacement.getId(),
                 position.getX() + 0.5D,
                 position.getY(),
                 position.getZ() + 0.5D,
-                !snapshot.getList("Inventory", Tag.TAG_COMPOUND).isEmpty()
+                inventoryRestored
         );
-        requestSkin(server, worldData, friend, previousSkin);
+
+        if (!worldData.hasCachedSkin()) {
+            requestSkin(server, worldData, replacement, "");
+        }
     }
 
     private static void requestSkin(

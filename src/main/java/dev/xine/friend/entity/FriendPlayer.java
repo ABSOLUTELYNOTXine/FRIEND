@@ -18,8 +18,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -40,7 +38,6 @@ public final class FriendPlayer extends ServerPlayer {
     private final UUID agentId;
 
     private FriendBrain brain;
-    private boolean jumpWasPressed;
     private BrainOutput lastBrainOutput;
     private InputFrame lastInput = InputFrame.IDLE;
     private String lastDecisionSignature = "";
@@ -101,11 +98,6 @@ public final class FriendPlayer extends ServerPlayer {
         this.onUpdateAbilities();
     }
 
-    @Override
-    public EntityDimensions getDimensions(Pose pose) {
-        return EntityDimensions.fixed(0.6F, 1.95F);
-    }
-
     public void tickFriendConnection() {
         this.friendConnection.tick();
     }
@@ -118,9 +110,8 @@ public final class FriendPlayer extends ServerPlayer {
         this.lastDeferredMovementTick = serverTick;
 
         boolean sprintAllowed = this.lastInput.sprint()
-                && this.pendingForwardInput > 0.45F
+                && this.pendingForwardInput > 0.1F
                 && !this.lastInput.sneak()
-                && !this.isInWater()
                 && !this.isUsingItem()
                 && this.canSprint();
         this.setShiftKeyDown(this.lastInput.sneak());
@@ -164,6 +155,11 @@ public final class FriendPlayer extends ServerPlayer {
 
     @Override
     public boolean canBeCollidedWith() {
+        return this.isAlive() && !this.isSpectator() && !this.isRemoved();
+    }
+
+    @Override
+    public boolean isPushable() {
         return this.isAlive() && !this.isSpectator() && !this.isRemoved();
     }
 
@@ -218,7 +214,7 @@ public final class FriendPlayer extends ServerPlayer {
 
     @Override
     public void die(DamageSource source) {
-        if (this.respawnScheduled) {
+        if (this.respawnScheduled || this.isRemoved()) {
             return;
         }
 
@@ -232,14 +228,16 @@ public final class FriendPlayer extends ServerPlayer {
         long respawnTick = now + 100L;
         AgentWorldData.get(server).scheduleRespawn(this.createRespawnSnapshot(), respawnTick);
         this.respawnScheduled = true;
-        this.setHealth(1.0F);
-        this.setNoGravity(true);
-        this.setDeltaMovement(Vec3.ZERO);
+        this.getInventory().clearContent();
+        this.getInventory().setChanged();
         this.zza = 0.0F;
         this.xxa = 0.0F;
-        this.level().broadcastEntityEvent(this, (byte) 3);
+        this.jumping = false;
+
+        super.die(source);
+
         LOGGER.info(
-                "[FRIEND_DEATH] name={} tick={} respawnAt={} delayTicks=100 preservedInventory=true preservedBrain=true mode=downed",
+                "[FRIEND_DEATH] name={} tick={} respawnAt={} delayTicks=100 preservedInventory=true preservedBrain=true mode=dead entityRemovedFromWorldOnRespawn=true",
                 this.getGameProfile().getName(),
                 now,
                 respawnTick
@@ -248,33 +246,6 @@ public final class FriendPlayer extends ServerPlayer {
 
     public boolean isRespawnPending() {
         return this.respawnScheduled;
-    }
-
-    public void restorePendingRespawnState() {
-        this.respawnScheduled = true;
-        this.setHealth(1.0F);
-        this.setNoGravity(true);
-        this.setDeltaMovement(Vec3.ZERO);
-        this.zza = 0.0F;
-        this.xxa = 0.0F;
-        LOGGER.info("[FRIEND_RESPAWN] name={} result=pending_state_restored_after_server_reload",
-                this.getGameProfile().getName());
-    }
-
-    public void completeScheduledRespawn(CompoundTag snapshot, BlockPos position, float yaw) {
-        this.restoreRespawnSnapshot(snapshot);
-        this.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
-        this.setYRot(yaw);
-        this.setYHeadRot(yaw);
-        this.setYBodyRot(yaw);
-        this.setXRot(0.0F);
-        this.setDeltaMovement(Vec3.ZERO);
-        this.fallDistance = 0.0F;
-        this.setNoGravity(false);
-        this.respawnScheduled = false;
-        this.jumpWasPressed = false;
-        this.applySurvivalPhysicsDefaults();
-        this.playerMotor.reset(yaw, yaw, 0.0F);
     }
 
     public CompoundTag createRespawnSnapshot() {
@@ -318,9 +289,9 @@ public final class FriendPlayer extends ServerPlayer {
     @Override
     public void aiStep() {
         if (!this.level().isClientSide && this.respawnScheduled) {
-            this.setDeltaMovement(Vec3.ZERO);
             this.zza = 0.0F;
             this.xxa = 0.0F;
+            this.jumping = false;
             super.aiStep();
             return;
         }
@@ -364,21 +335,16 @@ public final class FriendPlayer extends ServerPlayer {
             this.setShiftKeyDown(input.sneak());
 
             boolean sprintAllowed = input.sprint()
-                    && output.forwardInput() > 0.45F
+                    && output.forwardInput() > 0.1F
                     && !input.sneak()
-                    && !this.isInWater()
                     && !this.isUsingItem()
                     && this.canSprint();
             this.setSprinting(sprintAllowed);
-
-            if (input.jump() && !this.jumpWasPressed && this.onGround()) {
-                this.jumpFromGround();
-            }
-            this.jumpWasPressed = input.jump();
+            this.jumping = input.jump();
 
             super.aiStep();
 
-            if (sprintAllowed && this.canSprint() && !this.isInWater()
+            if (sprintAllowed && this.canSprint()
                     && !this.isUsingItem() && !input.sneak() && !this.isSprinting()) {
                 this.setSprinting(true);
             }
