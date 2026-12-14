@@ -174,36 +174,11 @@ public final class FriendBrain {
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
         }
 
-        boolean survivalActionApplied = false;
-        boolean survivalGoalAllowed = this.currentGoal == null
-                || this.currentGoal.type() != GoalType.ESCAPE;
-        if (actor != null && survivalGoalAllowed) {
-            ServerPlayer demonstrator = null;
-            if (actor.getServer() != null) {
-                UUID ownerId = AgentWorldData.get(actor.getServer()).getTrainingOwnerId();
-                if (ownerId != null) {
-                    demonstrator = actor.getServer().getPlayerList().getPlayer(ownerId);
-                }
-            }
-            Optional<MotorCommand> survivalCommand = this.survivalTaskController.tick(
-                    actor,
-                    demonstrator,
-                    frame,
-                    this.worldSkillMemory,
-                    true
-            );
-            if (survivalCommand.isPresent()) {
-                command = survivalCommand.get();
-                survivalActionApplied = true;
-            }
-        }
-
         command = this.humanBehaviorModel.applyLearnedMovement(
                 command,
                 frame,
                 actor,
-                !survivalActionApplied
-                        && (this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE)
+                this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE
         );
 
         boolean attentionEngaged = command.hasLookTarget();
@@ -266,13 +241,16 @@ public final class FriendBrain {
         this.lastWaitingForReaction = waitingForReaction;
 
         int selectedSlot = actor == null ? 0 : actor.getInventory().selected;
-        if (actor != null && !survivalActionApplied
-                && (this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE)) {
+        if (actor != null && (this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE)) {
             selectedSlot = this.humanBehaviorModel.predictSelectedHotbarSlot(frame, actor);
         }
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
-                false, false, selectedSlot, 0.0F, 0.0F
+                this.humanBehaviorModel.predictedAttack(),
+                this.humanBehaviorModel.predictedUse(),
+                selectedSlot,
+                0.0F,
+                0.0F
         );
 
         return new BrainOutput(
