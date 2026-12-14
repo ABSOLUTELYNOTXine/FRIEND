@@ -1,0 +1,83 @@
+package dev.xine.friend.motor;
+
+import net.minecraft.util.Mth;
+
+public final class PlayerMotor {
+    private static final float TICK_SECONDS = 1.0F / 20.0F;
+
+    private static final float HEAD_MAX_SPEED = 420.0F;
+    private static final float HEAD_ACCELERATION = 2200.0F;
+    private static final float BODY_MAX_SPEED = 165.0F;
+    private static final float BODY_ACCELERATION = 650.0F;
+    private static final float PITCH_MAX_SPEED = 300.0F;
+    private static final float PITCH_ACCELERATION = 1500.0F;
+    private static final float BODY_FOLLOW_THRESHOLD = 52.0F;
+
+    private final AngularMotionController headYaw = new AngularMotionController(true);
+    private final AngularMotionController bodyYaw = new AngularMotionController(true);
+    private final AngularMotionController pitch = new AngularMotionController(false);
+
+    private boolean initialized;
+    private float targetYaw;
+    private float targetPitch;
+
+    public Output tick(
+            float currentHeadYaw,
+            float currentBodyYaw,
+            float currentPitch,
+            InputFrame input,
+            float deltaSeconds
+    ) {
+        if (!this.initialized) {
+            this.headYaw.reset(currentHeadYaw);
+            this.bodyYaw.reset(currentBodyYaw);
+            this.pitch.reset(currentPitch);
+            this.targetYaw = currentHeadYaw;
+            this.targetPitch = currentPitch;
+            this.initialized = true;
+        }
+
+        float dt = deltaSeconds > 0.0F ? deltaSeconds : TICK_SECONDS;
+        this.targetYaw = AngularMotionController.wrapDegrees(
+                this.targetYaw + input.mouseDeltaYawDegrees()
+        );
+        this.targetPitch = Mth.clamp(
+                this.targetPitch + input.mouseDeltaPitchDegrees(),
+                -90.0F,
+                90.0F
+        );
+
+        float newHeadYaw = this.headYaw.step(
+                this.targetYaw, dt, HEAD_MAX_SPEED, HEAD_ACCELERATION
+        );
+        float newPitch = this.pitch.step(
+                this.targetPitch, dt, PITCH_MAX_SPEED, PITCH_ACCELERATION
+        );
+
+        boolean moving = Math.abs(input.forward()) > 0.001F
+                || Math.abs(input.strafe()) > 0.001F;
+
+        float bodyTarget = this.bodyYaw.getPosition();
+        if (moving || Math.abs(AngularMotionController.wrapDegrees(
+                newHeadYaw - bodyTarget)) > BODY_FOLLOW_THRESHOLD) {
+            bodyTarget = newHeadYaw;
+        }
+
+        float newBodyYaw = this.bodyYaw.step(
+                bodyTarget, dt, BODY_MAX_SPEED, BODY_ACCELERATION
+        );
+
+        return new Output(newHeadYaw, newBodyYaw, newPitch);
+    }
+
+    public float getBodyYaw() {
+        return this.bodyYaw.getPosition();
+    }
+
+    public float getCameraYaw() {
+        return this.headYaw.getPosition();
+    }
+
+    public record Output(float cameraYaw, float bodyYaw, float pitch) {
+    }
+}

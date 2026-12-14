@@ -1,0 +1,40 @@
+name: Build FRIEND
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.1.1"
+
+      - name: Build and test
+        run: gradle --no-daemon build
+
+      - name: Upload mod jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: friend-jar
+          path: build/libs/*.jar
+          if-no-files-found: error
