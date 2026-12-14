@@ -518,6 +518,14 @@ public final class HumanBehaviorModel {
         return Math.max(min, Math.min(max, value));
     }
 
+    private static float wrapDegrees(float degrees) {
+        if (!Float.isFinite(degrees)) return 0.0F;
+        float wrapped = degrees % 360.0F;
+        if (wrapped >= 180.0F) wrapped -= 360.0F;
+        if (wrapped < -180.0F) wrapped += 360.0F;
+        return wrapped;
+    }
+
     private static float finiteOrZero(float value) {
         return Float.isFinite(value) ? value : 0.0F;
     }
