@@ -22,6 +22,7 @@ public final class TemporalPolicy {
     private static final int SLOW_SIZE = 32;
     private static final int READOUT_SIZE = FAST_SIZE + SLOW_SIZE + 1;
     private static final int ACTION_COUNT = 30;
+    private static final int TRANSITION_READOUT_SIZE = READOUT_SIZE + ACTION_COUNT;
     private static final int MAX_ENTITIES = 7;
     private static final int MAX_BLOCKS = 4;
     private static final float FORGETTING_FACTOR = 0.9975F;
@@ -41,8 +42,8 @@ public final class TemporalPolicy {
 
     private final float[][] actionWeights = new float[ACTION_COUNT][READOUT_SIZE];
     private final float[][] actionCovariance = new float[READOUT_SIZE][READOUT_SIZE];
-    private final float[][] predictionWeights = new float[FEATURE_COUNT][READOUT_SIZE];
-    private final float[][] predictionCovariance = new float[READOUT_SIZE][READOUT_SIZE];
+    private final float[][] predictionWeights = new float[FEATURE_COUNT][TRANSITION_READOUT_SIZE];
+    private final float[][] predictionCovariance = new float[TRANSITION_READOUT_SIZE][TRANSITION_READOUT_SIZE];
 
     private final float[] demonstrationFast = new float[FAST_SIZE];
     private final float[] demonstrationSlow = new float[SLOW_SIZE];
@@ -101,8 +102,8 @@ public final class TemporalPolicy {
                 this.demonstrationFast,
                 this.demonstrationSlow
         );
-        this.trainAction(readout, sample);
-        this.pendingDemonstrationReadout = readout;
+        float[] demonstratedAction = this.trainAction(readout, sample);
+        this.pendingDemonstrationReadout = transitionReadout(readout, demonstratedAction);
         this.pendingDemonstrationTick = tick;
         this.pendingDimension = dimension;
         this.actionSamples++;
@@ -134,9 +135,9 @@ public final class TemporalPolicy {
             this.selfTransitionSamples++;
         }
         float[] readout = this.advance(features, this.agentFast, this.agentSlow);
-        this.pendingAgentReadout = readout;
-        this.pendingAgentTick = frame.gameTick();
         this.latestActionOutput = this.predictAction(readout);
+        this.pendingAgentReadout = transitionReadout(readout, this.latestActionOutput);
+        this.pendingAgentTick = frame.gameTick();
 
         float confidence = Math.min(
                 1.0F,
@@ -311,6 +312,8 @@ public final class TemporalPolicy {
         initializeMatrix(this.slowRecurrent, random, 0.035F);
         for (int i = 0; i < READOUT_SIZE; i++) {
             this.actionCovariance[i][i] = INITIAL_COVARIANCE;
+        }
+        for (int i = 0; i < TRANSITION_READOUT_SIZE; i++) {
             this.predictionCovariance[i][i] = INITIAL_COVARIANCE;
         }
     }
@@ -364,7 +367,7 @@ public final class TemporalPolicy {
         return readoutVector(fastState, slowState);
     }
 
-    private void trainAction(float[] readout, HumanActionPacket sample) {
+    private float[] trainAction(float[] readout, HumanActionPacket sample) {
         float[] target = new float[ACTION_COUNT];
         boolean[] mask = new boolean[ACTION_COUNT];
         if (sample.screenMode() == HumanActionPacket.GAME) {
@@ -401,7 +404,7 @@ public final class TemporalPolicy {
             mask[9] = true;
             mask[10] = true;
         } else {
-            return;
+            return target;
         }
         this.updateRecurrentCore(readout, target, mask);
         this.lastActionLoss = this.updateReadout(
@@ -411,6 +414,7 @@ public final class TemporalPolicy {
                 target,
                 mask
         );
+        return target;
     }
 
     private void updateRecurrentCore(float[] readout, float[] target, boolean[] mask) {
@@ -494,17 +498,19 @@ public final class TemporalPolicy {
             float[] target,
             boolean[] mask
     ) {
-        float[] projected = new float[READOUT_SIZE];
-        for (int i = 0; i < READOUT_SIZE; i++) {
+        int dimension = input.length;
+        if (covariance.length != dimension) return 0.0F;
+        float[] projected = new float[dimension];
+        for (int i = 0; i < dimension; i++) {
             double sum = 0.0D;
-            for (int j = 0; j < READOUT_SIZE; j++) {
+            for (int j = 0; j < dimension; j++) {
                 sum += covariance[i][j] * input[j];
             }
             projected[i] = (float) sum;
         }
 
         double denominator = 1.0D / FORGETTING_FACTOR;
-        for (int i = 0; i < READOUT_SIZE; i++) {
+        for (int i = 0; i < dimension; i++) {
             denominator += input[i] * projected[i];
         }
         if (!Double.isFinite(denominator) || denominator <= 1.0E-6D) {
@@ -512,8 +518,8 @@ public final class TemporalPolicy {
         }
 
         float scale = (float) (1.0D / denominator);
-        float[] gain = new float[READOUT_SIZE];
-        for (int i = 0; i < READOUT_SIZE; i++) {
+        float[] gain = new float[dimension];
+        for (int i = 0; i < dimension; i++) {
             gain[i] = projected[i] * scale;
         }
 
@@ -522,20 +528,20 @@ public final class TemporalPolicy {
         for (int output = 0; output < target.length; output++) {
             if (!mask[output]) continue;
             double prediction = 0.0D;
-            for (int i = 0; i < READOUT_SIZE; i++) {
+            for (int i = 0; i < dimension; i++) {
                 prediction += weights[output][i] * input[i];
             }
             double error = target[output] - prediction;
             if (!Double.isFinite(error)) continue;
             loss += error * error;
             active++;
-            for (int i = 0; i < READOUT_SIZE; i++) {
+            for (int i = 0; i < dimension; i++) {
                 weights[output][i] += gain[i] * (float) error;
             }
         }
 
-        for (int row = 0; row < READOUT_SIZE; row++) {
-            for (int column = 0; column < READOUT_SIZE; column++) {
+        for (int row = 0; row < dimension; row++) {
+            for (int column = 0; column < dimension; column++) {
                 covariance[row][column] = (
                         covariance[row][column]
                                 - gain[row] * projected[column]
@@ -558,6 +564,15 @@ public final class TemporalPolicy {
             output[action] = clamp((float) value, -1.0F, 1.0F);
         }
         return output;
+    }
+
+    private static float[] transitionReadout(float[] readout, float[] action) {
+        float[] result = new float[TRANSITION_READOUT_SIZE];
+        System.arraycopy(readout, 0, result, 0, READOUT_SIZE);
+        if (action != null) {
+            System.arraycopy(action, 0, result, READOUT_SIZE, Math.min(ACTION_COUNT, action.length));
+        }
+        return result;
     }
 
     private static float[] readoutVector(float[] fast, float[] slow) {
