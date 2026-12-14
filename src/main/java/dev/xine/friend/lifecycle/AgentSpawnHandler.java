@@ -46,9 +46,10 @@ public final class AgentSpawnHandler {
         if (worldData.isSleepRuleManaged() || sleepRule.get() == 100) {
             long realPlayers = server.getPlayerList().getPlayers().stream()
                     .filter(existing -> !(existing instanceof FriendPlayer))
+                    .filter(existing -> !existing.isSpectator())
                     .count();
             int totalWithAgent = (int) Math.max(2L, realPlayers + 1L);
-            int minimumSleepingPercentage = Math.max(1, (100 + totalWithAgent - 1) / totalWithAgent);
+            int minimumSleepingPercentage = Math.max(1, 100 / totalWithAgent);
             sleepRule.set(minimumSleepingPercentage, server);
             worldData.markSleepRuleManaged();
             LOGGER.info("[FRIEND_SLEEP] realPlayers={} totalIncludingAgent={} threshold={}%",
