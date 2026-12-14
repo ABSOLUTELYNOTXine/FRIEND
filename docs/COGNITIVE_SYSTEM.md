@@ -22,7 +22,7 @@ A server tick feeds an observation frame into the cognitive loop. The motor stil
 
 ## Perception and uncertainty
 
-The initial sensor adapter records entities inside a 24-block observation volume only when direct line of sight exists. It records entity type, display name, category, position, velocity, approximate distance, and observation tick.
+The initial sensor adapter records entities inside a 24-block observation volume only when direct line of sight exists. It also applies a directional field of view: targets in the forward region are treated as direct observations, targets near the edge are peripheral with reduced salience, and entities behind the agent are not silently added to visual awareness. The angular boundaries are engineering approximations, not claims of exact biological vision. It records entity type, display name, category, position, velocity, approximate distance, and observation tick.
 
 The agent's own state includes health, position, yaw, pitch, whether it is grounded, whether it is in water, and its dimension.
 
@@ -52,6 +52,8 @@ Relationship records are bounded and persisted with the agent. The current syste
 Attention is a competition, not a fixed target lock. Hostile entities receive a high base score, with a stronger urgency bonus at close range. Players are meaningful social targets. Newly seen entities receive a novelty bonus. Distance contributes to salience, while a small inertia bonus prevents the head from snapping between equally interesting objects.
 
 The selected focus can change when another object becomes meaningfully more important. This avoids arbitrary per-tick gaze switching.
+
+When no object or goal occupies attention, the ambient gaze system schedules occasional small glances. Each glance has a long dwell interval and is passed through the same bounded motor controller. It does not add per-tick random jitter.
 
 ## Motivation
 

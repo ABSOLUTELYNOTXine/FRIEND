@@ -106,6 +106,7 @@ class CognitiveSystemTest {
                     WorldVector.ZERO,
                     8.0D,
                     true,
+                    false,
                     tick
             ))));
         }
@@ -118,6 +119,38 @@ class CognitiveSystemTest {
         assertTrue(restored.hasRememberedEntity(playerId));
         assertEquals(1, restored.relationship(playerId).orElseThrow().encounters());
         assertTrue(restored.relationship(playerId).orElseThrow().familiarity() > 0.01D);
+    }
+
+    @Test
+    void directVisionOutranksPeripheralVision() {
+        UUID directId = UUID.randomUUID();
+        UUID peripheralId = UUID.randomUUID();
+        EntityObservation direct = new EntityObservation(
+                directId, "test:cow", "Cow", EntityKind.PASSIVE,
+                new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
+                8.0D, true, false, 21L
+        );
+        EntityObservation peripheral = new EntityObservation(
+                peripheralId, "test:cow", "Cow", EntityKind.PASSIVE,
+                new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
+                8.0D, true, true, 21L
+        );
+
+        var focus = new AttentionSystem().select(
+                frame(21L, List.of(peripheral, direct)),
+                Set.of(directId, peripheralId)
+        );
+
+        assertEquals(directId, focus.orElseThrow().id());
+    }
+
+    @Test
+    void ambientGazeWaitsBeforeMakingOccasionalGlances() {
+        AmbientGazeSystem gaze = new AmbientGazeSystem(71L);
+        assertTrue(gaze.update(frame(1L, List.of()), false).isEmpty());
+        assertTrue(gaze.update(frame(2L, List.of()), true).isEmpty());
+        assertTrue(gaze.update(frame(3L, List.of()), false).isEmpty());
+        assertTrue(gaze.update(frame(500L, List.of()), false).isPresent());
     }
 
     private static PerceptionFrame frame(long tick, List<EntityObservation> entities) {
@@ -133,7 +166,7 @@ class CognitiveSystemTest {
         return new EntityObservation(
                 id, "test:entity", kind.name(), kind,
                 new WorldVector(0.0D, 0.0D, distance), WorldVector.ZERO,
-                distance, true, 20L
+                distance, true, false, 20L
         );
     }
 }

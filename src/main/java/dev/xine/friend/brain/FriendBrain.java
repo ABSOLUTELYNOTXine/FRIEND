@@ -23,6 +23,7 @@ public final class FriendBrain {
     private final PlanExecutor executor = new PlanExecutor();
     private final WorkingMemory workingMemory = new WorkingMemory();
     private final ProgressMonitor progressMonitor = new ProgressMonitor();
+    private final AmbientGazeSystem ambientGaze;
     private final ReactionScheduler reactions;
 
     private Goal currentGoal;
@@ -30,6 +31,7 @@ public final class FriendBrain {
 
     public FriendBrain(long seed) {
         this.goalSelector = new GoalSelector(seed);
+        this.ambientGaze = new AmbientGazeSystem(seed ^ 0xA0761D6478BD642FL);
         this.reactions = new ReactionScheduler(new ReactionDelayModel(seed ^ 0x5DEECE66DL));
     }
 
@@ -100,6 +102,24 @@ public final class FriendBrain {
             this.currentGoal = null;
             this.progressMonitor.reset();
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
+        }
+
+        boolean attentionEngaged = command.hasLookTarget() || focus.isPresent();
+        Optional<GazeTarget> ambientTarget = this.ambientGaze.update(frame, attentionEngaged);
+        if (!command.hasLookTarget() && ambientTarget.isPresent()) {
+            GazeTarget gaze = ambientTarget.get();
+            command = new MotorCommand(
+                    command.forward(),
+                    command.strafe(),
+                    command.jump(),
+                    command.sneak(),
+                    command.sprint(),
+                    true,
+                    gaze.yaw(),
+                    gaze.pitch(),
+                    null,
+                    "Briefly scanning the surroundings"
+            );
         }
 
         WorldVector progressTarget = this.currentGoal == null ? null : this.currentGoal.targetPosition();
@@ -183,6 +203,7 @@ public final class FriendBrain {
         root.put("Relationships", this.relationships.saveState());
         root.put("Attention", this.attention.saveState());
         root.put("WorkingMemory", this.workingMemory.saveState());
+        root.put("AmbientGaze", this.ambientGaze.saveState());
 
         if (this.currentGoal != null) {
             CompoundTag goal = new CompoundTag();
@@ -219,6 +240,9 @@ public final class FriendBrain {
         }
         if (root.contains("WorkingMemory", Tag.TAG_COMPOUND)) {
             this.workingMemory.loadState(root.getCompound("WorkingMemory"));
+        }
+        if (root.contains("AmbientGaze", Tag.TAG_COMPOUND)) {
+            this.ambientGaze.loadState(root.getCompound("AmbientGaze"));
         }
 
         this.currentGoal = null;

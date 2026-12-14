@@ -94,6 +94,7 @@ record EntityObservation(
         WorldVector velocity,
         double distance,
         boolean visible,
+        boolean peripheral,
         long observedAtTick
 ) {
     EntityObservation {
@@ -392,7 +393,10 @@ final class AttentionSystem {
         };
         score += 2.0D / (1.0D + observation.distance() * 0.12D);
         if (novel) {
-            score += 1.55D;
+            score += observation.peripheral() ? 0.55D : 1.55D;
+        }
+        if (observation.peripheral()) {
+            score *= 0.62D;
         }
         if (observation.kind() == EntityKind.HOSTILE && observation.distance() < 8.0D) {
             score += 3.0D;
@@ -999,5 +1003,68 @@ final class ProgressMonitor {
         this.goalKey = null;
         this.previousDistance = Double.NaN;
         this.lastProgressTick = 0L;
+    }
+}
+
+record GazeTarget(float yaw, float pitch) {
+}
+
+final class AmbientGazeSystem {
+    private final long seed;
+    private long nextShiftTick = -1L;
+
+    AmbientGazeSystem(long seed) {
+        this.seed = seed;
+    }
+
+    Optional<GazeTarget> update(PerceptionFrame frame, boolean attentionEngaged) {
+        if (attentionEngaged) {
+            this.nextShiftTick = frame.gameTick() + 35L
+                    + Math.floorMod(this.seed ^ frame.gameTick(), 46L);
+            return Optional.empty();
+        }
+
+        if (this.nextShiftTick < 0L) {
+            this.nextShiftTick = frame.gameTick() + 30L
+                    + Math.floorMod(this.seed ^ (frame.gameTick() * 31L), 51L);
+            return Optional.empty();
+        }
+
+        if (frame.gameTick() < this.nextShiftTick) {
+            return Optional.empty();
+        }
+
+        long mixedSeed = this.seed ^ (frame.gameTick() * 0x9E3779B97F4A7C15L);
+        java.util.SplittableRandom random = new java.util.SplittableRandom(mixedSeed);
+        float yawOffset = (float) random.nextDouble(-34.0D, 34.0D);
+        float pitchOffset = (float) random.nextDouble(-8.0D, 8.0D);
+        float pitch = Math.max(-35.0F, Math.min(35.0F, frame.self().pitch() + pitchOffset));
+
+        this.nextShiftTick = frame.gameTick() + random.nextLong(55L, 141L);
+        return Optional.of(new GazeTarget(
+                wrapDegrees(frame.self().yaw() + yawOffset),
+                pitch
+        ));
+    }
+
+    CompoundTag saveState() {
+        CompoundTag tag = new CompoundTag();
+        tag.putLong("NextShiftTick", this.nextShiftTick);
+        return tag;
+    }
+
+    void loadState(CompoundTag tag) {
+        this.nextShiftTick = tag.getLong("NextShiftTick");
+    }
+
+    private static float wrapDegrees(float degrees) {
+        float wrapped = degrees % 360.0F;
+        if (wrapped >= 180.0F) {
+            wrapped -= 360.0F;
+        }
+        if (wrapped < -180.0F) {
+            wrapped += 360.0F;
+        }
+        return wrapped;
     }
 }

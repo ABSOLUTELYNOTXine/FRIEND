@@ -4,8 +4,12 @@
 
 - A first direct observation creates entity memory and a discovery episode.
 - An entity not currently visible remains remembered with declining confidence.
+- Player relationship records and the active goal survive entity NBT save/load.
 - Attention prefers a nearby hostile over a distant passive entity.
 - Attention inertia prevents equal-salience targets from causing rapid focus oscillation.
+- Direct observations outrank equally distant peripheral observations.
+- Targets outside the directional visual field are not presented to the brain.
+- Ambient gaze waits for a dwell interval and does not shift continuously.
 - A nearby hostile creates an emergency ESCAPE goal.
 - A visible player can create an APPROACH_PLAYER or SOCIALIZE goal.
 - A plan executor emits movement input when the target is aligned.

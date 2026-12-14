@@ -20,6 +20,8 @@ The project now contains the first integrated cognitive loop:
 10. Seeded reaction delays between ordinary decisions.
 11. UUID-based player relationships with slow familiarity and distinct encounter tracking.
 12. NBT persistence for memories, motivations, relationship records, attention, working memory, and the current goal.
+13. A directional visual field with weaker peripheral observations and no automatic vision behind the agent.
+14. Occasional ambient gaze shifts during quiet periods, with long dwell times and bounded movement.
 
 The first integrated behaviours are cautious distance-making around nearby hostiles, approaching a visible player, quiet social presence, observing a newly noticed passive entity, and occasional exploration when no stronger goal exists.
 
