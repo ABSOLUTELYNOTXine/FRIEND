@@ -54,31 +54,33 @@ public final class SilentPlayerEntity extends PathfinderMob {
     @Override
     public void aiStep() {
         PlayerMotor.Output output = null;
+        InputFrame frame = this.inputFrame;
 
         if (!this.level().isClientSide) {
             output = this.playerMotor.tick(
                     this.getYHeadRot(),
                     this.getYBodyRot(),
                     this.getXRot(),
-                    this.inputFrame,
+                    frame,
                     1.0F / 20.0F
             );
 
             this.setYRot(output.cameraYaw());
             this.setYHeadRot(output.cameraYaw());
-            this.setSprinting(this.inputFrame.sprint());
-            this.setShiftKeyDown(this.inputFrame.sneak());
+            this.setSprinting(frame.sprint());
+            this.setShiftKeyDown(frame.sneak());
 
-            if (this.inputFrame.jump() && !this.jumpWasPressed && this.onGround()) {
+            if (frame.jump() && !this.jumpWasPressed && this.onGround()) {
                 this.jumpFromGround();
             }
 
-            this.jumpWasPressed = this.inputFrame.jump();
+            this.jumpWasPressed = frame.jump();
         }
 
         super.aiStep();
 
         if (!this.level().isClientSide && output != null) {
+            this.inputFrame = frame.withoutMouseDeltas();
             this.setYRot(output.cameraYaw());
             this.setYHeadRot(output.cameraYaw());
             this.setYBodyRot(output.bodyYaw());

@@ -27,6 +27,8 @@ A frame contains:
 
 The movement axes are relative to the current view direction. The server applies them through normal entity movement and collision handling. The motor may not directly write a target position to make the entity appear to have walked there.
 
+Mouse deltas are one-frame impulses and are consumed once. Key states are held states and remain active across frames until explicitly released. Re-applying the same mouse delta every server tick would create an unintended continuous turn.
+
 ## Three directions must remain distinct
 
 1. View direction: the direction controlled by mouse input.

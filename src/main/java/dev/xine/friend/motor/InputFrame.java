@@ -24,6 +24,21 @@ public record InputFrame(
         mouseDeltaPitchDegrees = clamp(mouseDeltaPitchDegrees, -90.0F, 90.0F);
     }
 
+    public InputFrame withoutMouseDeltas() {
+        return new InputFrame(
+                this.forward,
+                this.strafe,
+                this.jump,
+                this.sneak,
+                this.sprint,
+                this.attack,
+                this.use,
+                this.selectedSlot,
+                0.0F,
+                0.0F
+        );
+    }
+
     private static float clamp(float value, float min, float max) {
         return Math.max(min, Math.min(max, value));
     }
