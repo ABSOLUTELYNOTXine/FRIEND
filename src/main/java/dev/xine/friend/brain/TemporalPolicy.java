@@ -145,6 +145,8 @@ public final class TemporalPolicy {
                         this.transitionSamples / 1200.0F
                 )
         );
+        float predictionReliability = 1.0F / (1.0F + Math.max(0.0F, this.lastPredictionLoss) * 4.0F);
+        confidence *= predictionReliability;
         float blend = MAX_POLICY_BLEND * confidence;
 
         float predictedForward = clamp(this.latestActionOutput[0], -1.0F, 1.0F);
