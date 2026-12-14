@@ -41,6 +41,9 @@ Status: first recurrent controller committed for compilation, tests and in-game 
 - Block breaking and placing.
 - Containers, crafting and equipment.
 - Interaction feedback, resource accounting and action recovery.
+- Harvest correctness: never force block drops; follow vanilla tool/harvest requirements.
+- Intentional mining targets and safe routes; no uncontrolled digging beneath the agent.
+- Track block-break success, valid loot generation, and item pickup as separate outcomes.
 
 ## M4 — Social and language
 

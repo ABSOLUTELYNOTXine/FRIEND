@@ -53,3 +53,16 @@ Reason: Death or body replacement must not create a new personality.
 Decision: The first commit does not claim tab-list integration, death recovery, chunk simulation, sensory completeness, or AI pilot support.
 
 Reason: A clean scaffold is better than claiming untested systems are finished.
+
+
+## D-010 — Survival mining must respect vanilla harvest rules
+
+Decision: Autonomous block destruction must never force drops. The held item and block state determine harvest eligibility through vanilla rules; breaking a block, generating loot, and collecting loot are separate outcomes.
+
+Reason: The first sustained in-game mining test exposed that forcing drops can make the agent obtain cobblestone while mining with an empty hand. The agent must not gain resources through an interaction that a real player could not perform.
+
+## D-011 — Mining requires an explicit safe objective
+
+Decision: The mining controller must not treat every nearby block of a previously demonstrated type as an equally valid target. Downward mining requires a planned, bounded, safe route.
+
+Reason: The first sustained in-game test produced several separate holes, including a 1×2 shaft-like opening. Learning that a player breaks a block does not imply that the agent should dig that block wherever it finds one.

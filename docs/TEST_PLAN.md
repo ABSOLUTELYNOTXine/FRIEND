@@ -39,3 +39,43 @@
 ## Verification levels
 
 Compilation proves only that the code is syntactically and structurally valid. Unit tests validate deterministic policy pieces. The final standard is repeated in-game observation across terrain, weather, time, and multiplayer situations.
+
+
+## Field observation — 2026-12-14, Build 58
+
+Player-reported in-game result:
+
+- FRIEND autonomously broke several trees; multiple log blocks were left nearby.
+- It then started mining downward and created three separate holes. One observed opening was approximately 1×2 blocks.
+- The agent appeared to mine at least one stone block with an empty hand, while cobblestone dropped.
+- This is the first reported observation of sustained autonomous world modification beyond simply following or turning toward the player. It is promising, but it is not yet evidence of deliberate shelter construction or safe resource planning.
+
+### Confirmed implementation issue: forced block drops
+
+The current mining completion path calls `ServerLevel.destroyBlock(target, true, actor)`. The `true` argument forces block drops rather than asking whether the held tool is allowed to harvest that block. This can make stone yield cobblestone even when FRIEND is mining bare-handed or with an unsuitable tool.
+
+Required fix:
+- Do not force drops.
+- Determine harvest eligibility from the actual held item and block state using vanilla harvest rules.
+- Let vanilla loot/harvest logic decide whether a drop should exist.
+- Track block destruction separately from successful drops and subsequent pickup.
+- Add regression coverage: bare-hand stone breaking may damage/break the block according to vanilla rules, but must not produce cobblestone; a correct pickaxe must produce the expected drop.
+
+### Target-selection issue: uncontrolled downward digging
+
+The current mining controller searches nearby blocks by block types previously demonstrated by the human player. It ranks nearby matching blocks mostly by distance and can repeatedly select exposed terrain below or around the agent. It has no resource objective, depth budget, support/roof awareness, or safe mining policy.
+
+Required fix:
+- Avoid selecting the block directly beneath the agent or a block whose removal can leave it falling into a shaft.
+- Do not begin downward digging without an explicit mining objective and a safe staircase/shaft plan.
+- Prefer exposed resource clusters and demonstrated resource targets over arbitrary terrain of a familiar block type.
+- Add a bounded depth and hole/shaft policy; stop and re-evaluate when the route becomes unsafe.
+- Record the chosen target, block ID, selected hotbar slot, held item ID, harvest eligibility, break result, drop result, and pickup result.
+
+### Follow-up validation
+
+1. Observe FRIEND near trees and confirm only logs it actually targets are broken.
+2. Observe it near stone with an empty hand and check that no cobblestone is generated.
+3. Give it a suitable pickaxe and verify a normal stone drop.
+4. Check whether it continues creating separate holes or instead uses a safe, coherent mining route.
+5. Verify that `npcMine` distinguishes successful block breaking from successful item drops and pickups.
