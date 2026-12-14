@@ -286,8 +286,7 @@ public final class FriendPlayer extends ServerPlayer {
         }
 
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
-            MinecraftPerception.CaptureResult perception = MinecraftPerception.captureDetailed(this, serverLevel);
-            this.lastPerceptionDiagnostics = perception.diagnosticsJson();
+            MinecraftPerception.CaptureResult perception = MinecraftPerception.captureFast(this, serverLevel);
             BrainOutput brainOutput = this.brain.tick(perception.frame(), this);
             InputFrame input = brainOutput.inputFrame();
             this.lastBrainOutput = brainOutput;
@@ -424,9 +423,12 @@ public final class FriendPlayer extends ServerPlayer {
         this.previousTracePosition = position;
         this.lastTraceTick = serverTick;
 
-        LOGGER.debug("[FRIEND_PERCEPTION_JSON] {}", this.lastPerceptionDiagnostics);
-        LOGGER.debug("[FRIEND_COGNITION_JSON] {}", this.brain.cognitionDiagnosticsJson());
-        LOGGER.debug("[FRIEND_NEURAL_JSON] {}", this.brain.neuralDiagnosticsJson());
+        if (LOGGER.isDebugEnabled() && this.level() instanceof ServerLevel serverLevel) {
+            this.lastPerceptionDiagnostics = MinecraftPerception.captureDetailed(this, serverLevel).diagnosticsJson();
+            LOGGER.debug("[FRIEND_PERCEPTION_JSON] {}", this.lastPerceptionDiagnostics);
+            LOGGER.debug("[FRIEND_COGNITION_JSON] {}", this.brain.cognitionDiagnosticsJson());
+            LOGGER.debug("[FRIEND_NEURAL_JSON] {}", this.brain.neuralDiagnosticsJson());
+        }
     }
 
     private static double round(double value) {

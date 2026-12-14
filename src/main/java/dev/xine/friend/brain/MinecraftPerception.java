@@ -27,21 +27,35 @@ public final class MinecraftPerception {
     private static final double MAX_VIEW_PITCH = 60.0D;
 
     public static PerceptionFrame capture(ServerPlayer self, ServerLevel level) {
-        return captureDetailed(self, level).frame();
+        return captureInternal(self, level, false).frame();
+    }
+
+    public static CaptureResult captureFast(ServerPlayer self, ServerLevel level) {
+        return captureInternal(self, level, false);
     }
 
     public static CaptureResult captureDetailed(ServerPlayer self, ServerLevel level) {
+        return captureInternal(self, level, true);
+    }
+
+    private static CaptureResult captureInternal(
+            ServerPlayer self,
+            ServerLevel level,
+            boolean includeDiagnostics
+    ) {
         List<EntityObservation> observations = new ArrayList<>();
-        StringBuilder diagnostic = new StringBuilder(4096);
-        diagnostic.append("{\"tick\":").append(level.getGameTime())
-                .append(",\"observer\":{\"x\":").append(number(self.getX()))
-                .append(",\"y\":").append(number(self.getY()))
-                .append(",\"z\":").append(number(self.getZ()))
-                .append(",\"headYaw\":").append(number(self.getYHeadRot()))
-                .append(",\"pitch\":").append(number(self.getXRot()))
-                .append(",\"maxYawDifference\":").append(number(MAX_VIEW_YAW))
-                .append(",\"maxPitchDifference\":").append(number(MAX_VIEW_PITCH))
-                .append("},\"candidates\":[");
+        StringBuilder diagnostic = includeDiagnostics ? new StringBuilder(4096) : null;
+        if (diagnostic != null) {
+            diagnostic.append("{\"tick\":").append(level.getGameTime())
+                    .append(",\"observer\":{\"x\":").append(number(self.getX()))
+                    .append(",\"y\":").append(number(self.getY()))
+                    .append(",\"z\":").append(number(self.getZ()))
+                    .append(",\"headYaw\":").append(number(self.getYHeadRot()))
+                    .append(",\"pitch\":").append(number(self.getXRot()))
+                    .append(",\"maxYawDifference\":").append(number(MAX_VIEW_YAW))
+                    .append(",\"maxPitchDifference\":").append(number(MAX_VIEW_PITCH))
+                    .append("},\"candidates\":[");
+        }
         boolean firstCandidate = true;
 
         for (Entity entity : level.getEntitiesOfClass(
@@ -110,7 +124,7 @@ public final class MinecraftPerception {
                 ));
             }
 
-            if (visible || playerCandidate) {
+            if (diagnostic != null && (visible || playerCandidate)) {
                 if (!firstCandidate) diagnostic.append(',');
                 firstCandidate = false;
                 diagnostic.append("{\"id\":").append(GSON.toJson(entity.getUUID().toString()))
@@ -135,7 +149,9 @@ public final class MinecraftPerception {
                         .append(number(entity.getDeltaMovement().z)).append("]}");
             }
         }
-        diagnostic.append("]}");
+        if (diagnostic != null) {
+            diagnostic.append("]}");
+        }
 
         List<BlockObservation> blockObservations = captureVisibleBlocks(self, level);
         PerceptionFrame frame = new PerceptionFrame(
@@ -154,7 +170,7 @@ public final class MinecraftPerception {
                 blockObservations,
                 new EnvironmentState(level.getDayTime(), level.isRaining(), level.isThundering())
         );
-        return new CaptureResult(frame, diagnostic.toString());
+        return new CaptureResult(frame, diagnostic == null ? "" : diagnostic.toString());
     }
 
     static boolean passesViewCone(double yawDifference, double pitchDifference, boolean lineOfSight) {
