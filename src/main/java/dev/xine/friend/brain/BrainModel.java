@@ -1102,7 +1102,7 @@ final class PlanExecutor {
                 && Math.abs(yawError) < 15.0F;
 
         return new PlanExecution(new MotorCommand(
-                forward, strafe, false, false, sprint, false, desiredYaw, desiredPitch,
+                forward, strafe, false, false, sprint, true, desiredYaw, desiredPitch,
                 targetEntity == null ? null : targetEntity.id(),
                 plan.goal().type() == GoalType.ESCAPE
                         ? "Creating distance from danger"

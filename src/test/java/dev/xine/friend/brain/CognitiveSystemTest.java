@@ -1,5 +1,6 @@
 package dev.xine.friend.brain;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
