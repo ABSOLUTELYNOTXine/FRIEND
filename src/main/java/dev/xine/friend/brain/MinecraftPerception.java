@@ -44,14 +44,31 @@ public final class MinecraftPerception {
             boolean includeDiagnostics
     ) {
         List<EntityObservation> observations = new ArrayList<>();
-        StringBuilder diagnostic = includeDiagnostics ? new StringBuilder(4096) : null;
+        StringBuilder diagnostic = includeDiagnostics ? new StringBuilder(8192) : null;
+        Vec3 selfVelocity = self.getDeltaMovement();
+        String biomeId = level.getBiome(self.blockPosition()).unwrapKey()
+                .map(key -> key.location().toString())
+                .orElse("unknown");
         if (diagnostic != null) {
             diagnostic.append("{\"tick\":").append(level.getGameTime())
                     .append(",\"observer\":{\"x\":").append(number(self.getX()))
                     .append(",\"y\":").append(number(self.getY()))
                     .append(",\"z\":").append(number(self.getZ()))
                     .append(",\"headYaw\":").append(number(self.getYHeadRot()))
+                    .append(",\"bodyYaw\":").append(number(self.getYRot()))
                     .append(",\"pitch\":").append(number(self.getXRot()))
+                    .append(",\"velocity\":[")
+                    .append(number(selfVelocity.x)).append(',')
+                    .append(number(selfVelocity.y)).append(',')
+                    .append(number(selfVelocity.z)).append(']')
+                    .append(",\"health\":").append(number(self.getHealth()))
+                    .append(",\"maxHealth\":").append(number(self.getMaxHealth()))
+                    .append(",\"food\":").append(self.getFoodData().getFoodLevel())
+                    .append(",\"armor\":").append(self.getArmorValue())
+                    .append(",\"onGround\":").append(self.onGround())
+                    .append(",\"inWater\":").append(self.isInWater())
+                    .append(",\"dimension\":").append(GSON.toJson(level.dimension().location().toString()))
+                    .append(",\"biome\":").append(GSON.toJson(biomeId))
                     .append(",\"maxYawDifference\":").append(number(MAX_VIEW_YAW))
                     .append(",\"maxPitchDifference\":").append(number(MAX_VIEW_PITCH))
                     .append("},\"candidates\":[");
@@ -149,11 +166,27 @@ public final class MinecraftPerception {
                         .append(number(entity.getDeltaMovement().z)).append("]}");
             }
         }
+        List<BlockObservation> blockObservations = captureVisibleBlocks(self, level);
         if (diagnostic != null) {
-            diagnostic.append("]}");
+            diagnostic.append("],\"blocks\":[");
+            for (int i = 0; i < blockObservations.size(); i++) {
+                BlockObservation block = blockObservations.get(i);
+                if (i > 0) diagnostic.append(',');
+                diagnostic.append("{\"id\":").append(GSON.toJson(block.blockId()))
+                        .append(",\"position\":[")
+                        .append(BlockPos.getX(block.packedPosition())).append(',')
+                        .append(BlockPos.getY(block.packedPosition())).append(',')
+                        .append(BlockPos.getZ(block.packedPosition())).append(']')
+                        .append(",\"distance\":").append(number(block.distance()))
+                        .append(",\"observedAtTick\":").append(block.observedAtTick())
+                        .append('}');
+            }
+            diagnostic.append("],\"environment\":{\"dayTime\":").append(level.getDayTime())
+                    .append(",\"raining\":").append(level.isRaining())
+                    .append(",\"thundering\":").append(level.isThundering())
+                    .append("}}");
         }
 
-        List<BlockObservation> blockObservations = captureVisibleBlocks(self, level);
         PerceptionFrame frame = new PerceptionFrame(
                 level.getGameTime(),
                 new SelfState(
