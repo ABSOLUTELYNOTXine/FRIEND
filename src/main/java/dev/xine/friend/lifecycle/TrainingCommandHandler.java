@@ -1,0 +1,58 @@
+package dev.xine.friend.lifecycle;
+
+import com.mojang.brigadier.CommandDispatcher;
+import dev.xine.friend.FriendMod;
+import dev.xine.friend.entity.FriendPlayer;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+@Mod.EventBusSubscriber(modid = FriendMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class TrainingCommandHandler {
+    @SubscribeEvent
+    public static void register(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
+        dispatcher.register(Commands.literal("friend")
+                .then(Commands.literal("training")
+                        .then(Commands.literal("on").executes(context -> setEnabled(context.getSource(), true)))
+                        .then(Commands.literal("off").executes(context -> setEnabled(context.getSource(), false)))
+                        .then(Commands.literal("status").executes(context -> reportStatus(context.getSource())))));
+    }
+
+    private static int setEnabled(CommandSourceStack source, boolean enabled) {
+        AgentWorldData data = AgentWorldData.get(source.getServer());
+        data.setTrainingEnabled(enabled);
+        source.sendSuccess(
+                () -> Component.literal("FRIEND gameplay training: " + (enabled ? "ON" : "OFF")),
+                false
+        );
+        return 1;
+    }
+
+    private static int reportStatus(CommandSourceStack source) {
+        AgentWorldData data = AgentWorldData.get(source.getServer());
+        ServerPlayer player = source.getServer().getPlayerList().getPlayer(data.getAgentId());
+        String modelStatus = player instanceof FriendPlayer friend
+                ? " trained=" + friend.getBrain().learnedDemonstrationCount()
+                + " gameplay=" + friend.getBrain().learnedGameplaySampleCount()
+                + " inventory=" + friend.getBrain().learnedInventorySampleCount()
+                + " loss=" + friend.getBrain().learnedTrainingLoss()
+                : " model=not_loaded";
+        source.sendSuccess(
+                () -> Component.literal(
+                        "FRIEND training=" + (data.isTrainingEnabled() ? "ON" : "OFF")
+                                + " recorded=" + data.getRecordedTrainingSamples()
+                                + modelStatus
+                ),
+                false
+        );
+        return 1;
+    }
+
+    private TrainingCommandHandler() {
+    }
+}

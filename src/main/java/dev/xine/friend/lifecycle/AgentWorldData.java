@@ -21,6 +21,9 @@ public final class AgentWorldData extends SavedData {
     private String skinSource = "";
     private String skinValue = "";
     private String skinSignature = "";
+    private UUID trainingOwnerId;
+    private boolean trainingEnabled = true;
+    private long recordedTrainingSamples;
 
     private static UUID createAgentId() {
         UUID generated = UUID.randomUUID();
@@ -53,6 +56,9 @@ public final class AgentWorldData extends SavedData {
         data.skinSource = tag.getString("SkinSource");
         data.skinValue = tag.getString("SkinValue");
         data.skinSignature = tag.getString("SkinSignature");
+        data.trainingOwnerId = tag.hasUUID("TrainingOwnerId") ? tag.getUUID("TrainingOwnerId") : null;
+        data.trainingEnabled = !tag.contains("TrainingEnabled") || tag.getBoolean("TrainingEnabled");
+        data.recordedTrainingSamples = Math.max(0L, tag.getLong("RecordedTrainingSamples"));
         return data;
     }
 
@@ -68,7 +74,47 @@ public final class AgentWorldData extends SavedData {
         tag.putString("SkinSource", this.skinSource);
         tag.putString("SkinValue", this.skinValue);
         tag.putString("SkinSignature", this.skinSignature);
+        if (this.trainingOwnerId != null) tag.putUUID("TrainingOwnerId", this.trainingOwnerId);
+        tag.putBoolean("TrainingEnabled", this.trainingEnabled);
+        tag.putLong("RecordedTrainingSamples", this.recordedTrainingSamples);
         return tag;
+    }
+
+    public UUID getTrainingOwnerId() {
+        return this.trainingOwnerId;
+    }
+
+    public boolean isTrainingOwner(UUID playerId) {
+        return this.trainingOwnerId != null && this.trainingOwnerId.equals(playerId);
+    }
+
+    public void setTrainingOwner(UUID playerId) {
+        if (this.trainingOwnerId == null && playerId != null) {
+            this.trainingOwnerId = playerId;
+            this.setDirty();
+        }
+    }
+
+    public boolean isTrainingEnabled() {
+        return this.trainingEnabled;
+    }
+
+    public void setTrainingEnabled(boolean enabled) {
+        if (this.trainingEnabled != enabled) {
+            this.trainingEnabled = enabled;
+            this.setDirty();
+        }
+    }
+
+    public long getRecordedTrainingSamples() {
+        return this.recordedTrainingSamples;
+    }
+
+    public void recordTrainingSample() {
+        this.recordedTrainingSamples++;
+        if (this.recordedTrainingSamples % 25L == 0L) {
+            this.setDirty();
+        }
     }
 
     public UUID getAgentId() {

@@ -38,6 +38,7 @@ public final class AgentSpawnHandler {
         }
 
         AgentWorldData worldData = AgentWorldData.get(server);
+        worldData.setTrainingOwner(player.getUUID());
         UUID agentId = worldData.getAgentId();
         if (server.getPlayerList().getPlayer(agentId) != null) {
             return;
