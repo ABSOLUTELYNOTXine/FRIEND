@@ -189,7 +189,7 @@ class CognitiveSystemTest {
         );
 
         assertEquals(0.9F, result.command().forward());
-        assertFalse(result.command().hasLookTarget());
+        assertTrue(result.command().hasLookTarget());
         assertTrue(result.command().hasMovementTarget());
     }
 
