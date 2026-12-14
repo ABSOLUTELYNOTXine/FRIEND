@@ -40,6 +40,7 @@ public final class HumanBehaviorModel {
     private final float[] outputBias = new float[OUTPUT_COUNT];
     private final ArrayDeque<TrainingExample> replay = new ArrayDeque<>();
     private final SplittableRandom random;
+    private final TemporalPolicy temporalPolicy;
 
     private long trainingSamples;
     private long inventorySamples;
@@ -99,10 +100,12 @@ public final class HumanBehaviorModel {
 
     public HumanBehaviorModel(long seed) {
         this.random = new SplittableRandom(seed ^ 0xD1B54A32D192ED03L);
+        this.temporalPolicy = new TemporalPolicy(seed);
         this.initializeWeights();
     }
 
     public void learn(PerceptionFrame frame, ServerPlayer demonstrator, HumanActionPacket sample) {
+        this.temporalPolicy.observeDemonstration(frame, demonstrator, sample);
         float[] input = encode(frame, demonstrator, sample);
         float[] target = new float[OUTPUT_COUNT];
         boolean[] mask = outputMaskForScreenMode(sample.screenMode());
@@ -174,6 +177,9 @@ public final class HumanBehaviorModel {
     }
 
     public int predictSelectedHotbarSlot(PerceptionFrame frame, ServerPlayer actor) {
+        if (actor != null && this.temporalPolicy.isReady()) {
+            return this.temporalPolicy.selectedHotbarSlot(actor.getInventory().selected);
+        }
         if (actor == null
                 || (!this.externalWeightsLoaded
                 && this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)) {
@@ -216,9 +222,16 @@ public final class HumanBehaviorModel {
             ServerPlayer actor,
             boolean allowImitation
     ) {
-        if (!allowImitation
-                || (!this.externalWeightsLoaded
-                && this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)) {
+        if (!allowImitation) {
+            return command;
+        }
+
+        if (this.temporalPolicy.isReady()) {
+            return this.temporalPolicy.applyLearnedControl(command, frame, actor);
+        }
+
+        if (!this.externalWeightsLoaded
+                && this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE) {
             return command;
         }
 
@@ -274,6 +287,18 @@ public final class HumanBehaviorModel {
         return this.trainingSamples;
     }
 
+    public boolean predictedAttack() {
+        return this.temporalPolicy.shouldAttack();
+    }
+
+    public boolean predictedUse() {
+        return this.temporalPolicy.shouldUse();
+    }
+
+    public String temporalDiagnosticsJson() {
+        return this.temporalPolicy.diagnosticsJson();
+    }
+
     public long gameplaySamples() {
         return this.gameplaySamples;
     }
@@ -303,10 +328,14 @@ public final class HumanBehaviorModel {
         tag.putBoolean("ExternalWeightsLoaded", this.externalWeightsLoaded);
         tag.putInt("ExternalWeightsHash", this.externalWeightsHash);
         tag.putByteArray("Weights", this.packWeights());
+        tag.put("TemporalPolicy", this.temporalPolicy.saveState());
         return tag;
     }
 
     public void loadState(CompoundTag tag) {
+        if (tag.contains("TemporalPolicy", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            this.temporalPolicy.loadState(tag.getCompound("TemporalPolicy"));
+        }
         int version = tag.getInt("Version");
         if (!tag.contains("Weights")) return;
         byte[] bytes = tag.getByteArray("Weights");
