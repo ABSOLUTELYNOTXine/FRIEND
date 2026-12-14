@@ -30,6 +30,11 @@ public final class DemonstrationEventRecorder {
                 pos,
                 player
         );
+        HumanTrainingManager.recordEvent(
+                player, "BLOCK_BREAK", blockId, itemId(player.getMainHandItem()),
+                pos.getX(), pos.getY(), pos.getZ(),
+                "toolSpeed=" + player.getMainHandItem().getDestroySpeed(event.getState())
+        );
     }
 
     @SubscribeEvent(priority = EventPriority.MONITOR)
@@ -42,6 +47,11 @@ public final class DemonstrationEventRecorder {
         var pos = event.getPos();
         friend.getFriendBrain().recordDemonstratedBlockPlace(
                 blockId, itemId, player.serverLevel().getGameTime(), pos.getX(), pos.getY(), pos.getZ()
+        );
+        HumanTrainingManager.recordEvent(
+                player, "BLOCK_PLACE", blockId, itemId,
+                pos.getX(), pos.getY(), pos.getZ(),
+                "placedState=" + event.getPlacedBlock()
         );
     }
 
@@ -65,6 +75,11 @@ public final class DemonstrationEventRecorder {
                 matrix.getContainerSize(),
                 player.serverLevel().getGameTime()
         );
+        HumanTrainingManager.recordEvent(
+                player, "CRAFT", itemId(event.getCrafting()), itemId(event.getCrafting()),
+                player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ(),
+                "count=" + event.getCrafting().getCount() + " ingredients=" + ingredients
+        );
     }
 
     @SubscribeEvent(priority = EventPriority.MONITOR)
@@ -76,6 +91,11 @@ public final class DemonstrationEventRecorder {
                 itemId(event.getSmelting()),
                 event.getSmelting().getCount(),
                 player.serverLevel().getGameTime()
+        );
+        HumanTrainingManager.recordEvent(
+                player, "SMELT", itemId(event.getSmelting()), itemId(event.getSmelting()),
+                player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ(),
+                "count=" + event.getSmelting().getCount()
         );
     }
 
@@ -90,6 +110,11 @@ public final class DemonstrationEventRecorder {
                 event.getStack().getCount(),
                 player.serverLevel().getGameTime(),
                 dropPosition.getX(), dropPosition.getY(), dropPosition.getZ()
+        );
+        HumanTrainingManager.recordEvent(
+                player, "ITEM_PICKUP", itemId(event.getStack()), itemId(event.getStack()),
+                dropPosition.getX(), dropPosition.getY(), dropPosition.getZ(),
+                "count=" + event.getStack().getCount()
         );
     }
 
