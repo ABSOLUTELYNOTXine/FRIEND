@@ -244,8 +244,8 @@ public final class FriendBrain {
         );
     }
 
-    public void learnFromHuman(PerceptionFrame frame, ServerPlayer demonstrator, HumanActionPacket sample) {
-        this.humanBehaviorModel.learn(frame, demonstrator, sample);
+    public void learnFromHuman(MinecraftPerception.CaptureResult perception, ServerPlayer demonstrator, HumanActionPacket sample) {
+        this.humanBehaviorModel.learn(perception.frame(), demonstrator, sample);
     }
 
     public long learnedDemonstrationCount() {

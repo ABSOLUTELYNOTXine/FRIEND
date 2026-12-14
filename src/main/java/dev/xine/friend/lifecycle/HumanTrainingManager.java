@@ -9,7 +9,7 @@ import dev.xine.friend.entity.FriendPlayer;
 import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.LevelResource;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -67,7 +67,7 @@ public final class HumanTrainingManager {
             );
             friend.learnFromHuman(perception, sample, sender);
             worldData.recordTrainingSample();
-            writeArchive(server, sender, sample, perception.frame(), serverTick, friend);
+            writeArchive(server, sender, sample, perception.diagnosticsJson(), serverTick, friend);
             long trained = friend.getBrain().learnedDemonstrationCount();
             if (trained > 0L && trained % 100L == 0L) {
                 LOGGER.info(
@@ -90,7 +90,7 @@ public final class HumanTrainingManager {
             MinecraftServer server,
             ServerPlayer sender,
             HumanActionPacket sample,
-            dev.xine.friend.brain.PerceptionFrame frame,
+            String perceptionJson,
             long serverTick,
             FriendPlayer friend
     ) {
@@ -105,7 +105,7 @@ public final class HumanTrainingManager {
             TrainingArchiveRecord record = new TrainingArchiveRecord(
                     serverTick,
                     sender.getGameProfile().getName(),
-                    frame,
+                    perceptionJson,
                     sample,
                     friend.getBrain().learnedDemonstrationCount(),
                     friend.getBrain().learnedTrainingLoss()
@@ -174,7 +174,7 @@ public final class HumanTrainingManager {
     private record TrainingArchiveRecord(
             long serverTick,
             String playerName,
-            dev.xine.friend.brain.PerceptionFrame perception,
+            String perception,
             HumanActionPacket action,
             long trainedSamples,
             float trainingLoss

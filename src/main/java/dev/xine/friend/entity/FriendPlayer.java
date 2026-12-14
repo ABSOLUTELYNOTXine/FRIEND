@@ -65,12 +65,12 @@ public final class FriendPlayer extends ServerPlayer {
         return this.lastInput;
     }
 
-    public FriendBrain getBrain() {
+    public FriendBrain getFriendBrain() {
         return this.brain;
     }
 
     public void learnFromHuman(MinecraftPerception.CaptureResult perception, HumanActionPacket sample, ServerPlayer demonstrator) {
-        this.brain.learnFromHuman(perception.frame(), demonstrator, sample);
+        this.brain.learnFromHuman(perception, demonstrator, sample);
     }
 
     public void applySurvivalPhysicsDefaults() {
