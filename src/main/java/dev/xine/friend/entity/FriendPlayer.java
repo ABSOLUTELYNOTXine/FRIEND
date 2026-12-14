@@ -25,7 +25,6 @@ public final class FriendPlayer extends ServerPlayer {
         this.agentId = profile.getId();
         this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
         this.setInvulnerable(false);
-        this.setPersistenceRequired();
     }
 
     public UUID getAgentId() {
