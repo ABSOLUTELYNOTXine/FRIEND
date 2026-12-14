@@ -6,6 +6,7 @@ import dev.xine.friend.brain.MinecraftPerception;
 import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.PlayerMotor;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -126,6 +127,7 @@ public final class SilentPlayerEntity extends PathfinderMob {
         if (this.agentId != null) {
             tag.putUUID("FriendAgentId", this.agentId);
         }
+        tag.put("FriendBrain", this.brain.saveState());
     }
 
     @Override
@@ -133,7 +135,10 @@ public final class SilentPlayerEntity extends PathfinderMob {
         super.readAdditionalSaveData(tag);
         if (tag.hasUUID("FriendAgentId")) {
             this.agentId = tag.getUUID("FriendAgentId");
-            this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
+        }
+        this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
+        if (tag.contains("FriendBrain", Tag.TAG_COMPOUND)) {
+            this.brain.loadState(tag.getCompound("FriendBrain"));
         }
     }
 }

@@ -39,7 +39,13 @@ The MemorySystem currently has two layers:
 
 Entity confidence decays with time since last direct observation. Old memories are pruned after 24,000 ticks. Episodic memory is bounded so the world does not accumulate unbounded history.
 
-This is not yet persistent across server restarts. Persistence and selective consolidation are later work.
+Entity, episode, relationship, motivation, attention, working-memory, and current-goal state are now serialized into the entity's NBT. The active plan is reconstructed from the saved goal when the entity is loaded, so its current step restarts rather than resuming at the exact sub-step. This survives ordinary chunk/entity saves, but it is not yet a separate world-level personality archive for recovery after body death or replacement.
+
+## Relationships
+
+Player relationships are tracked by UUID rather than username, so a name change does not create a new person. The current record stores the last known name, first meeting tick, last observation tick, number of distinct encounters, familiarity, trust, and avoidance. Familiarity grows slowly from repeated direct observations and is weighted by proximity. Merely being nearby does not automatically increase trust. Trust and avoidance are explicit values intended to be changed by future validated social events, not guessed from a player's position.
+
+Relationship records are bounded and persisted with the agent. The current system does not yet infer friendliness, hostility, consent, or intent from chat or movement alone.
 
 ## Attention
 

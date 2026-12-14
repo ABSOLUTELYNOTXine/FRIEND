@@ -1,5 +1,6 @@
 package dev.xine.friend.brain;
 
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -48,7 +49,8 @@ class CognitiveSystemTest {
                 frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D))),
                 new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D),
                 Set.of(),
-                null
+                null,
+                new RelationshipSystem()
         ).orElseThrow();
 
         assertEquals(GoalType.ESCAPE, goal.type());
@@ -87,6 +89,35 @@ class CognitiveSystemTest {
         }
 
         assertEquals("APPROACH_PLAYER", brain.currentGoalName().orElseThrow());
+    }
+
+    @Test
+    void brainMemoryRelationshipsAndGoalSurviveNbtSave() {
+        FriendBrain brain = new FriendBrain(107L);
+        UUID playerId = UUID.randomUUID();
+
+        for (long tick = 1L; tick <= 60L; tick++) {
+            brain.tick(frame(tick, List.of(new EntityObservation(
+                    playerId,
+                    "minecraft:player",
+                    "Alex",
+                    EntityKind.PLAYER,
+                    new WorldVector(0.0D, 0.0D, 8.0D),
+                    WorldVector.ZERO,
+                    8.0D,
+                    true,
+                    tick
+            ))));
+        }
+
+        CompoundTag saved = brain.saveState();
+        FriendBrain restored = new FriendBrain(999L);
+        restored.loadState(saved);
+
+        assertEquals("APPROACH_PLAYER", restored.currentGoalName().orElseThrow());
+        assertTrue(restored.hasRememberedEntity(playerId));
+        assertEquals(1, restored.relationship(playerId).orElseThrow().encounters());
+        assertTrue(restored.relationship(playerId).orElseThrow().familiarity() > 0.01D);
     }
 
     private static PerceptionFrame frame(long tick, List<EntityObservation> entities) {

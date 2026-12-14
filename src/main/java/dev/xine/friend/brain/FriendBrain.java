@@ -4,6 +4,8 @@ import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.ReactionDelayModel;
 import dev.xine.friend.motor.ReactionKind;
 import dev.xine.friend.motor.ReactionScheduler;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 
 import java.util.Optional;
 import java.util.Set;
@@ -15,6 +17,7 @@ public final class FriendBrain {
     private final MemorySystem memory = new MemorySystem();
     private final AttentionSystem attention = new AttentionSystem();
     private final MotivationSystem motivations = new MotivationSystem();
+    private final RelationshipSystem relationships = new RelationshipSystem();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -44,12 +47,13 @@ public final class FriendBrain {
         }
 
         Set<UUID> newlyObserved = this.memory.update(frame);
+        this.relationships.update(frame);
         MotivationState motivation = this.motivations.update(frame, newlyObserved);
         Optional<EntityObservation> focus = this.attention.select(frame, newlyObserved);
         this.workingMemory.updateFocus(focus);
 
         Goal candidate = this.goalSelector.select(
-                frame, motivation, newlyObserved, this.currentGoal
+                frame, motivation, newlyObserved, this.currentGoal, this.relationships
         ).orElse(null);
 
         boolean waitingForReaction = false;
@@ -84,6 +88,19 @@ public final class FriendBrain {
 
         PlanExecution execution = this.executor.execute(this.currentPlan, frame, focus);
         MotorCommand command = execution.command();
+
+        if (execution.failed()) {
+            this.memory.recordEvent(
+                    frame.gameTick(),
+                    "PLAN_FAILED",
+                    this.currentGoal == null ? null : this.currentGoal.targetEntityId(),
+                    command.description()
+            );
+            this.currentPlan = null;
+            this.currentGoal = null;
+            this.progressMonitor.reset();
+            command = MotorCommand.idle("The current plan failed; reconsidering the situation");
+        }
 
         WorldVector progressTarget = this.currentGoal == null ? null : this.currentGoal.targetPosition();
         if (this.currentGoal != null && this.currentGoal.targetEntityId() != null) {
@@ -143,12 +160,100 @@ public final class FriendBrain {
         return Optional.ofNullable(this.currentGoal).map(goal -> goal.type().name());
     }
 
-    public int rememberedEntityCount() {
-        return this.memory.knownEntities(Long.MAX_VALUE - 24000L).size();
+    public int rememberedEntityCount(long gameTick) {
+        return this.memory.knownEntities(gameTick).size();
     }
 
     public int recentEpisodeCount() {
         return this.memory.recentEpisodes().size();
+    }
+
+    public boolean hasRememberedEntity(UUID entityId) {
+        return this.memory.hasSeen(entityId);
+    }
+
+    public Optional<RelationshipSystem.PlayerRelationship> relationship(UUID playerId) {
+        return this.relationships.get(playerId);
+    }
+
+    public CompoundTag saveState() {
+        CompoundTag root = new CompoundTag();
+        root.put("Memory", this.memory.saveState());
+        root.put("Motivations", this.motivations.saveState());
+        root.put("Relationships", this.relationships.saveState());
+        root.put("Attention", this.attention.saveState());
+        root.put("WorkingMemory", this.workingMemory.saveState());
+
+        if (this.currentGoal != null) {
+            CompoundTag goal = new CompoundTag();
+            goal.putString("Type", this.currentGoal.type().name());
+            goal.putInt("Priority", this.currentGoal.priority());
+            goal.putLong("ExpiresAt", this.currentGoal.expiresAtTick());
+            goal.putString("Rationale", this.currentGoal.rationale());
+            if (this.currentGoal.targetEntityId() != null) {
+                goal.putUUID("TargetEntity", this.currentGoal.targetEntityId());
+            }
+            if (this.currentGoal.targetPosition() != null) {
+                goal.putBoolean("HasPosition", true);
+                goal.putDouble("TargetX", this.currentGoal.targetPosition().x());
+                goal.putDouble("TargetY", this.currentGoal.targetPosition().y());
+                goal.putDouble("TargetZ", this.currentGoal.targetPosition().z());
+            }
+            root.put("CurrentGoal", goal);
+        }
+        return root;
+    }
+
+    public void loadState(CompoundTag root) {
+        if (root.contains("Memory", Tag.TAG_COMPOUND)) {
+            this.memory.loadState(root.getCompound("Memory"));
+        }
+        if (root.contains("Motivations", Tag.TAG_COMPOUND)) {
+            this.motivations.loadState(root.getCompound("Motivations"));
+        }
+        if (root.contains("Relationships", Tag.TAG_COMPOUND)) {
+            this.relationships.loadState(root.getCompound("Relationships"));
+        }
+        if (root.contains("Attention", Tag.TAG_COMPOUND)) {
+            this.attention.loadState(root.getCompound("Attention"));
+        }
+        if (root.contains("WorkingMemory", Tag.TAG_COMPOUND)) {
+            this.workingMemory.loadState(root.getCompound("WorkingMemory"));
+        }
+
+        this.currentGoal = null;
+        this.currentPlan = null;
+        if (root.contains("CurrentGoal", Tag.TAG_COMPOUND)) {
+            CompoundTag goal = root.getCompound("CurrentGoal");
+            try {
+                GoalType type = GoalType.valueOf(goal.getString("Type"));
+                UUID targetEntity = goal.hasUUID("TargetEntity")
+                        ? goal.getUUID("TargetEntity")
+                        : null;
+                WorldVector targetPosition = goal.getBoolean("HasPosition")
+                        ? new WorldVector(
+                                goal.getDouble("TargetX"),
+                                goal.getDouble("TargetY"),
+                                goal.getDouble("TargetZ")
+                        )
+                        : null;
+                this.currentGoal = new Goal(
+                        type,
+                        targetEntity,
+                        targetPosition,
+                        goal.getInt("Priority"),
+                        goal.getLong("ExpiresAt"),
+                        goal.getString("Rationale")
+                );
+                this.currentPlan = this.planner.createPlan(this.currentGoal);
+            } catch (IllegalArgumentException ignored) {
+                this.currentGoal = null;
+                this.currentPlan = null;
+            }
+        }
+
+        this.reactions.clear();
+        this.progressMonitor.reset();
     }
 
     private void scheduleCandidate(Goal candidate, Optional<EntityObservation> focus, PerceptionFrame frame) {

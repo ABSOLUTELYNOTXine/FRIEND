@@ -1,5 +1,9 @@
 package dev.xine.friend.brain;
 
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -241,6 +245,85 @@ final class MemorySystem {
         return List.copyOf(this.episodes);
     }
 
+    CompoundTag saveState() {
+        CompoundTag root = new CompoundTag();
+        ListTag entityList = new ListTag();
+        for (EntityMemory memory : this.entities.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("Id", memory.id());
+            entry.putString("Type", memory.typeId());
+            entry.putString("Name", memory.displayName());
+            entry.putString("Kind", memory.kind().name());
+            entry.putDouble("X", memory.lastKnownPosition().x());
+            entry.putDouble("Y", memory.lastKnownPosition().y());
+            entry.putDouble("Z", memory.lastKnownPosition().z());
+            entry.putLong("FirstSeen", memory.firstSeenTick());
+            entry.putLong("LastSeen", memory.lastSeenTick());
+            entry.putInt("Observations", memory.observationCount());
+            entityList.add(entry);
+        }
+        root.put("Entities", entityList);
+
+        ListTag episodeList = new ListTag();
+        for (MemoryEvent episode : this.episodes) {
+            CompoundTag entry = new CompoundTag();
+            entry.putLong("Tick", episode.tick());
+            entry.putString("Kind", episode.kind());
+            if (episode.subjectId() != null) {
+                entry.putUUID("Subject", episode.subjectId());
+            }
+            entry.putString("Detail", episode.detail());
+            episodeList.add(entry);
+        }
+        root.put("Episodes", episodeList);
+        return root;
+    }
+
+    void loadState(CompoundTag root) {
+        this.entities.clear();
+        this.episodes.clear();
+
+        ListTag entityList = root.getList("Entities", Tag.TAG_COMPOUND);
+        for (int i = 0; i < entityList.size(); i++) {
+            CompoundTag entry = entityList.getCompound(i);
+            if (!entry.hasUUID("Id")) {
+                continue;
+            }
+            EntityKind kind;
+            try {
+                kind = EntityKind.valueOf(entry.getString("Kind"));
+            } catch (IllegalArgumentException exception) {
+                kind = EntityKind.OTHER;
+            }
+            UUID id = entry.getUUID("Id");
+            this.entities.put(id, new EntityMemory(
+                    id,
+                    entry.getString("Type"),
+                    entry.getString("Name"),
+                    kind,
+                    new WorldVector(
+                            entry.getDouble("X"),
+                            entry.getDouble("Y"),
+                            entry.getDouble("Z")
+                    ),
+                    entry.getLong("FirstSeen"),
+                    entry.getLong("LastSeen"),
+                    Math.max(1, entry.getInt("Observations"))
+            ));
+        }
+
+        ListTag episodeList = root.getList("Episodes", Tag.TAG_COMPOUND);
+        for (int i = Math.max(0, episodeList.size() - MAX_EPISODES); i < episodeList.size(); i++) {
+            CompoundTag entry = episodeList.getCompound(i);
+            this.episodes.addLast(new MemoryEvent(
+                    entry.getLong("Tick"),
+                    entry.getString("Kind"),
+                    entry.hasUUID("Subject") ? entry.getUUID("Subject") : null,
+                    entry.getString("Detail")
+            ));
+        }
+    }
+
     private void addEpisode(MemoryEvent event) {
         this.episodes.addLast(event);
         while (this.episodes.size() > MAX_EPISODES) {
@@ -251,6 +334,18 @@ final class MemorySystem {
 
 final class AttentionSystem {
     private UUID focusId;
+
+    CompoundTag saveState() {
+        CompoundTag tag = new CompoundTag();
+        if (this.focusId != null) {
+            tag.putUUID("FocusId", this.focusId);
+        }
+        return tag;
+    }
+
+    void loadState(CompoundTag tag) {
+        this.focusId = tag.hasUUID("FocusId") ? tag.getUUID("FocusId") : null;
+    }
 
     Optional<EntityObservation> select(
             PerceptionFrame frame,
@@ -335,6 +430,35 @@ final class MotivationSystem {
     private double fatigue = 0.08D;
     private double competence = 0.42D;
     private WorldVector previousPosition;
+
+    CompoundTag saveState() {
+        CompoundTag tag = new CompoundTag();
+        tag.putDouble("Social", this.social);
+        tag.putDouble("Curiosity", this.curiosity);
+        tag.putDouble("Fatigue", this.fatigue);
+        tag.putDouble("Competence", this.competence);
+        if (this.previousPosition != null) {
+            tag.putBoolean("HasPreviousPosition", true);
+            tag.putDouble("PreviousX", this.previousPosition.x());
+            tag.putDouble("PreviousY", this.previousPosition.y());
+            tag.putDouble("PreviousZ", this.previousPosition.z());
+        }
+        return tag;
+    }
+
+    void loadState(CompoundTag tag) {
+        this.social = clamp(tag.getDouble("Social"));
+        this.curiosity = clamp(tag.getDouble("Curiosity"));
+        this.fatigue = clamp(tag.getDouble("Fatigue"));
+        this.competence = clamp(tag.getDouble("Competence"));
+        this.previousPosition = tag.getBoolean("HasPreviousPosition")
+                ? new WorldVector(
+                        tag.getDouble("PreviousX"),
+                        tag.getDouble("PreviousY"),
+                        tag.getDouble("PreviousZ")
+                )
+                : null;
+    }
 
     MotivationState update(PerceptionFrame frame, Set<UUID> newlyObserved) {
         int nearbyThreats = 0;
@@ -429,7 +553,8 @@ final class GoalSelector {
             PerceptionFrame frame,
             MotivationState motivation,
             Set<UUID> newlyObserved,
-            Goal currentGoal
+            Goal currentGoal,
+            RelationshipSystem relationships
     ) {
         SelfState self = frame.self();
         List<EntityObservation> entities = frame.entities();
@@ -459,6 +584,7 @@ final class GoalSelector {
         Optional<EntityObservation> player = entities.stream()
                 .filter(entity -> entity.visible() && entity.kind() == EntityKind.PLAYER)
                 .filter(entity -> entity.distance() < 20.0D)
+                .filter(entity -> relationships.avoidance(entity.id()) < 0.85D)
                 .min(Comparator.comparingDouble(EntityObservation::distance));
 
         if (player.isPresent()) {
@@ -466,7 +592,11 @@ final class GoalSelector {
             GoalType type = target.distance() > 4.5D
                     ? GoalType.APPROACH_PLAYER
                     : GoalType.SOCIALIZE;
-            int priority = type == GoalType.APPROACH_PLAYER ? 46 : 38;
+            double relationshipBias = relationships.familiarity(target.id()) * 6.0D
+                    + (relationships.trust(target.id()) - 0.5D) * 8.0D
+                    - relationships.avoidance(target.id()) * 12.0D;
+            int basePriority = type == GoalType.APPROACH_PLAYER ? 42 : 34;
+            int priority = Math.max(1, basePriority + (int) Math.round(relationshipBias));
             return Optional.of(new Goal(
                     type, target.id(), target.position(), priority, frame.gameTick() + 160L,
                     type == GoalType.APPROACH_PLAYER
@@ -783,6 +913,28 @@ final class WorkingMemory {
     private String activeGoalKey;
     private String lastDecision;
     private double cognitiveLoad;
+
+    CompoundTag saveState() {
+        CompoundTag tag = new CompoundTag();
+        if (this.focusId != null) {
+            tag.putUUID("FocusId", this.focusId);
+        }
+        if (this.activeGoalKey != null) {
+            tag.putString("ActiveGoalKey", this.activeGoalKey);
+        }
+        if (this.lastDecision != null) {
+            tag.putString("LastDecision", this.lastDecision);
+        }
+        tag.putDouble("CognitiveLoad", this.cognitiveLoad);
+        return tag;
+    }
+
+    void loadState(CompoundTag tag) {
+        this.focusId = tag.hasUUID("FocusId") ? tag.getUUID("FocusId") : null;
+        this.activeGoalKey = tag.contains("ActiveGoalKey") ? tag.getString("ActiveGoalKey") : null;
+        this.lastDecision = tag.contains("LastDecision") ? tag.getString("LastDecision") : null;
+        this.cognitiveLoad = Math.max(0.0D, Math.min(1.0D, tag.getDouble("CognitiveLoad")));
+    }
 
     void updateFocus(Optional<EntityObservation> focus) {
         this.focusId = focus.map(EntityObservation::id).orElse(null);
