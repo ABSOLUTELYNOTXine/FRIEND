@@ -12,7 +12,7 @@ The player's game mode and abilities are forced to survival defaults. The fake c
 
 Perception constructs a bounded observation frame. Memory stores observed entities, blocks, and events. Attention chooses a focus, motivation tracks social/curiosity/fatigue/competence signals, and relationships persist familiarity, trust, and avoidance. The recurrent neural policy biases candidate actions; the symbolic goal selector and planner retain authority over plan selection and validation.
 
-When no stronger safety, social, or observation goal is active, the selector schedules short exploratory walks after variable delays. The wait schedule is persisted with the brain state.
+When no stronger safety, social, or observation goal is active, the selector schedules short exploratory walks after variable delays. The wait schedule is persisted with the brain state. Player approach/social goals are revalidated continuously: the target must remain in FRIEND's field of view and line of sight, and a player moving away without looking back causes the social engagement to expire after a short grace period.
 
 ## Appearance
 

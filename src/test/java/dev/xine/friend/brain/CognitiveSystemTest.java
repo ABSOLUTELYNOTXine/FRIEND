@@ -35,6 +35,50 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void playerMovingAwayWithoutLookingDoesNotTriggerApproach() {
+        UUID playerId = UUID.randomUUID();
+        EntityObservation walkingAway = new EntityObservation(
+                playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
+                new WorldVector(0.0D, 0.0D, 5.0D),
+                new WorldVector(0.0D, 0.0D, 0.12D),
+                5.0D, true, false, false, 20L
+        );
+        PerceptionFrame frame = frame(20L, List.of(walkingAway));
+        RelationshipSystem relationships = new RelationshipSystem();
+        MotivationState motivation = new MotivationState(0.0D, 0.9D, 0.2D, 0.0D, 0.5D);
+        NeuralPolicy.NeuralDecision neural = new NeuralPolicy().evaluate(
+                frame, motivation, Optional.empty(), Set.of(), relationships
+        );
+        assertFalse(GoalSelector.isPlayerEngaged(walkingAway, frame, motivation, relationships, neural));
+    }
+
+    @Test
+    void playerLookingAtFriendMayStillBeApproachedWhileWalkingAway() {
+        UUID playerId = UUID.randomUUID();
+        EntityObservation lookingBack = new EntityObservation(
+                playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
+                new WorldVector(0.0D, 0.0D, 5.0D),
+                new WorldVector(0.0D, 0.0D, 0.12D),
+                5.0D, true, false, true, 20L
+        );
+        PerceptionFrame frame = frame(20L, List.of(lookingBack));
+        RelationshipSystem relationships = new RelationshipSystem();
+        MotivationState motivation = new MotivationState(0.0D, 0.2D, 0.2D, 0.0D, 0.5D);
+        NeuralPolicy.NeuralDecision neural = new NeuralPolicy().evaluate(
+                frame, motivation, Optional.empty(), Set.of(), relationships
+        );
+        assertTrue(GoalSelector.isPlayerEngaged(lookingBack, frame, motivation, relationships, neural));
+    }
+
+    @Test
+    void perceptionRequiresLineOfSightAndViewCone() {
+        assertTrue(MinecraftPerception.passesViewCone(55.0D, 35.0D, true));
+        assertFalse(MinecraftPerception.passesViewCone(91.0D, 0.0D, true));
+        assertFalse(MinecraftPerception.passesViewCone(0.0D, 61.0D, true));
+        assertFalse(MinecraftPerception.passesViewCone(0.0D, 0.0D, false));
+    }
+
+    @Test
     void memoryRecordsDiscoveryAndLetsConfidenceDecay() {
         MemorySystem memory = new MemorySystem();
         UUID id = UUID.randomUUID();

@@ -30,6 +30,8 @@ The sensory encoding includes:
 
 The output channels represent safety, social, curiosity, gaze, movement, obstacle avoidance, caution and jump tendencies. A separate symbolic layer still owns emergency priorities, plan validity and action constraints.
 
+Each detailed trace records the weighted path: sensory input contributions, recurrent contributions to each first-layer unit, every second-layer incoming connection, and every output projection. It includes previous membrane state, sensory/recurrent potentials, candidate activation, gate value, and resulting activation for all 64 first-layer neurons.
+
 ## Synapses and training status
 
 Weights are currently hand-authored initial priors. They are not learned, fitted, or trained on human gameplay. Increasing the number of neurons does not by itself make behaviour more human or give the agent new knowledge. The intended next step is to record representative human movement traces, train weights offline, and compare the policy against held-out traces and in-game tasks.

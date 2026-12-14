@@ -1,5 +1,6 @@
 package dev.xine.friend.brain;
 
+import com.google.gson.Gson;
 import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.ReactionDelayModel;
 import dev.xine.friend.motor.ReactionKind;
@@ -12,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class FriendBrain {
+    private static final Gson GSON = new Gson();
     private static final long NANOS_PER_GAME_TICK = 50_000_000L;
 
     private final MemorySystem memory = new MemorySystem();
@@ -30,6 +32,17 @@ public final class FriendBrain {
 
     private Goal currentGoal;
     private Plan currentPlan;
+    private long playerEngagementLastConfirmedTick = Long.MIN_VALUE;
+    private PerceptionFrame lastFrame;
+    private MotivationState lastMotivation;
+    private NeuralPolicy.NeuralDecision lastNeuralDecision;
+    private Optional<EntityObservation> lastFocus = Optional.empty();
+    private Set<UUID> lastNewlyObserved = Set.of();
+    private Goal lastCandidate;
+    private MotorCommand lastPlannedCommand = MotorCommand.idle("Not evaluated");
+    private MotorCommand lastFinalCommand = MotorCommand.idle("Not evaluated");
+    private boolean lastWaitingForReaction;
+    private String lastPlayerReleaseReason = "none";
 
     public FriendBrain(long seed) {
         this.goalSelector = new GoalSelector(seed);
@@ -41,11 +54,13 @@ public final class FriendBrain {
         if (this.currentPlan != null && this.currentPlan.isFinished()) {
             this.currentPlan = null;
             this.currentGoal = null;
+            this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
             this.progressMonitor.reset();
         }
         if (this.currentGoal != null && this.currentGoal.isExpired(frame.gameTick())) {
             this.currentPlan = null;
             this.currentGoal = null;
+            this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
             this.reactions.clear();
             this.progressMonitor.reset();
         }
@@ -64,11 +79,19 @@ public final class FriendBrain {
                 frame, motivation, newlyObserved, this.currentGoal, this.relationships, neural
         ).orElse(null);
 
+        this.lastFrame = frame;
+        this.lastMotivation = motivation;
+        this.lastNeuralDecision = neural;
+        this.lastFocus = focus;
+        this.lastNewlyObserved = Set.copyOf(newlyObserved);
+        this.lastCandidate = candidate;
+        this.lastPlayerReleaseReason = this.updatePlayerEngagement(frame, motivation, neural);
+
         boolean waitingForReaction = false;
         if (candidate != null) {
             if (candidate.type() == GoalType.ESCAPE) {
                 if (this.currentGoal == null || !candidate.key().equals(this.currentGoal.key())) {
-                    this.activate(candidate);
+                    this.activate(candidate, frame.gameTick());
                 }
             } else if (this.currentGoal == null) {
                 this.scheduleCandidate(candidate, focus, frame);
@@ -84,7 +107,7 @@ public final class FriendBrain {
                             frame.gameTick() * NANOS_PER_GAME_TICK
                     );
                     if (ready.isPresent()) {
-                        this.activate(candidate);
+                        this.activate(candidate, frame.gameTick());
                     } else {
                         waitingForReaction = true;
                     }
@@ -95,6 +118,7 @@ public final class FriendBrain {
         }
 
         PlanExecution execution = this.executor.execute(this.currentPlan, frame, focus);
+        this.lastPlannedCommand = execution.command();
         MotorCommand command = this.neuralPolicy.modulate(
                 execution.command(), neural, frame.self()
         );
@@ -108,6 +132,7 @@ public final class FriendBrain {
             );
             this.currentPlan = null;
             this.currentGoal = null;
+            this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
             this.progressMonitor.reset();
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
         }
@@ -168,6 +193,8 @@ public final class FriendBrain {
                 0.18D + frame.entities().size() * 0.035D + (this.currentPlan == null ? 0.0D : 0.22D)
         );
         this.workingMemory.updateDecision(this.currentGoal, command.description(), cognitiveLoad);
+        this.lastFinalCommand = command;
+        this.lastWaitingForReaction = waitingForReaction;
 
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
@@ -186,6 +213,214 @@ public final class FriendBrain {
                 command.hasMovementTarget(),
                 command.movementYaw()
         );
+    }
+
+    public String neuralDiagnosticsJson() {
+        return this.neuralPolicy.debugTraceJson();
+    }
+
+    public String cognitionDiagnosticsJson() {
+        if (this.lastFrame == null) {
+            return "{\"available\":false}";
+        }
+
+        StringBuilder json = new StringBuilder(12000);
+        json.append("{\"available\":true,\"tick\":").append(this.lastFrame.gameTick())
+                .append(",\"self\":{\"position\":[")
+                .append(this.lastFrame.self().position().x()).append(',')
+                .append(this.lastFrame.self().position().y()).append(',')
+                .append(this.lastFrame.self().position().z()).append("],\"yaw\":")
+                .append(this.lastFrame.self().yaw()).append(",\"pitch\":")
+                .append(this.lastFrame.self().pitch()).append(",\"health\":")
+                .append(this.lastFrame.self().health()).append(",\"onGround\":")
+                .append(this.lastFrame.self().onGround()).append("},\"motivation\":");
+        if (this.lastMotivation == null) {
+            json.append("null");
+        } else {
+            json.append("{\"safety\":").append(this.lastMotivation.safety())
+                    .append(",\"social\":").append(this.lastMotivation.social())
+                    .append(",\"curiosity\":").append(this.lastMotivation.curiosity())
+                    .append(",\"fatigue\":").append(this.lastMotivation.fatigue())
+                    .append(",\"competence\":").append(this.lastMotivation.competence()).append('}');
+        }
+
+        json.append(",\"entities\":[");
+        for (int i = 0; i < this.lastFrame.entities().size(); i++) {
+            EntityObservation entity = this.lastFrame.entities().get(i);
+            if (i > 0) json.append(',');
+            json.append("{\"id\":").append(GSON.toJson(entity.id().toString()))
+                    .append(",\"name\":").append(GSON.toJson(entity.displayName()))
+                    .append(",\"type\":").append(GSON.toJson(entity.typeId()))
+                    .append(",\"kind\":").append(GSON.toJson(entity.kind().name()))
+                    .append(",\"distance\":").append(entity.distance())
+                    .append(",\"position\":[")
+                    .append(entity.position().x()).append(',')
+                    .append(entity.position().y()).append(',')
+                    .append(entity.position().z()).append("],\"velocity\":[")
+                    .append(entity.velocity().x()).append(',')
+                    .append(entity.velocity().y()).append(',')
+                    .append(entity.velocity().z()).append("],\"peripheral\":")
+                    .append(entity.peripheral()).append(",\"lookingAtFriend\":")
+                    .append(entity.lookingAtSelf());
+            if (entity.kind() == EntityKind.PLAYER) {
+                json.append(",\"familiarity\":").append(this.relationships.familiarity(entity.id()))
+                        .append(",\"trust\":").append(this.relationships.trust(entity.id()))
+                        .append(",\"avoidance\":").append(this.relationships.avoidance(entity.id()))
+                        .append(",\"movingAway\":").append(GoalSelector.isPlayerMovingAway(this.lastFrame.self(), entity))
+                        .append(",\"eligibleForSocialGoal\":").append(
+                                this.lastMotivation != null && this.lastNeuralDecision != null
+                                        && GoalSelector.isPlayerEngaged(
+                                                entity, this.lastFrame, this.lastMotivation,
+                                                this.relationships, this.lastNeuralDecision
+                                        )
+                        );
+            }
+            json.append('}');
+        }
+
+        json.append("],\"newlyObserved\":[");
+        int seen = 0;
+        for (UUID id : this.lastNewlyObserved) {
+            if (seen++ > 0) json.append(',');
+            json.append(GSON.toJson(id.toString()));
+        }
+        json.append("],\"focus\":");
+        if (this.lastFocus.isPresent()) {
+            EntityObservation focus = this.lastFocus.get();
+            json.append("{\"id\":").append(GSON.toJson(focus.id().toString()))
+                    .append(",\"name\":").append(GSON.toJson(focus.displayName()))
+                    .append(",\"kind\":").append(GSON.toJson(focus.kind().name()))
+                    .append(",\"distance\":").append(focus.distance()).append('}');
+        } else {
+            json.append("null");
+        }
+
+        json.append(",\"candidateGoal\":");
+        appendGoalJson(json, this.lastCandidate);
+        json.append(",\"activeGoal\":");
+        appendGoalJson(json, this.currentGoal);
+        json.append(",\"playerEngagement\":{\"lastConfirmedTick\":")
+                .append(this.playerEngagementLastConfirmedTick)
+                .append(",\"releaseReason\":").append(GSON.toJson(this.lastPlayerReleaseReason))
+                .append("},\"reactionPending\":").append(this.lastWaitingForReaction)
+                .append(",\"planStep\":");
+        PlanStep step = this.currentPlan == null ? null : this.currentPlan.currentStep();
+        if (step == null) {
+            json.append("null");
+        } else {
+            json.append("{\"type\":").append(GSON.toJson(step.type().name()))
+                    .append(",\"targetEntity\":");
+            if (step.targetEntityId() == null) json.append("null");
+            else json.append(GSON.toJson(step.targetEntityId().toString()));
+            json.append(",\"durationTicks\":").append(step.durationTicks()).append('}');
+        }
+
+        json.append(",\"neuralDecision\":");
+        if (this.lastNeuralDecision == null) {
+            json.append("null");
+        } else {
+            json.append("{\"safety\":").append(this.lastNeuralDecision.safetyDrive())
+                    .append(",\"social\":").append(this.lastNeuralDecision.socialDrive())
+                    .append(",\"curiosity\":").append(this.lastNeuralDecision.curiosityDrive())
+                    .append(",\"gaze\":").append(this.lastNeuralDecision.gazeDrive())
+                    .append(",\"movement\":").append(this.lastNeuralDecision.movementDrive())
+                    .append(",\"obstacleAvoidance\":").append(this.lastNeuralDecision.obstacleDrive())
+                    .append(",\"caution\":").append(this.lastNeuralDecision.cautionDrive())
+                    .append(",\"jump\":").append(this.lastNeuralDecision.jumpDrive())
+                    .append(",\"preferredSide\":").append(this.lastNeuralDecision.preferredSide()).append('}');
+        }
+
+        json.append(",\"plannedCommand\":");
+        appendCommandJson(json, this.lastPlannedCommand);
+        json.append(",\"finalCommand\":");
+        appendCommandJson(json, this.lastFinalCommand);
+        json.append('}');
+        return json.toString();
+    }
+
+    private String updatePlayerEngagement(
+            PerceptionFrame frame,
+            MotivationState motivation,
+            NeuralPolicy.NeuralDecision neural
+    ) {
+        if (this.currentGoal == null
+                || (this.currentGoal.type() != GoalType.APPROACH_PLAYER
+                && this.currentGoal.type() != GoalType.SOCIALIZE)
+                || this.currentGoal.targetEntityId() == null) {
+            this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
+            return "not_in_player_interaction";
+        }
+
+        EntityObservation target = frame.entities().stream()
+                .filter(entity -> entity.id().equals(this.currentGoal.targetEntityId()))
+                .findFirst()
+                .orElse(null);
+        if (target != null && GoalSelector.isPlayerEngaged(
+                target, frame, motivation, this.relationships, neural
+        )) {
+            this.playerEngagementLastConfirmedTick = frame.gameTick();
+            return "engagement_confirmed";
+        }
+
+        if (this.playerEngagementLastConfirmedTick == Long.MIN_VALUE) {
+            this.playerEngagementLastConfirmedTick = frame.gameTick();
+        }
+        boolean movingAway = target != null && GoalSelector.isPlayerMovingAway(frame.self(), target);
+        long graceTicks = movingAway ? 8L : 12L;
+        if (frame.gameTick() - this.playerEngagementLastConfirmedTick < graceTicks) {
+            return movingAway ? "retreat_grace" : target == null ? "lost_view_grace" : "attention_grace";
+        }
+
+        String reason = movingAway ? "player_moving_away"
+                : target == null ? "player_left_field_of_view_or_lost_line_of_sight"
+                : "player_no_longer_meets_social_attention_rules";
+        this.currentGoal = null;
+        this.currentPlan = null;
+        this.reactions.clear();
+        this.progressMonitor.reset();
+        this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
+        this.memory.recordEvent(
+                frame.gameTick(),
+                "PLAYER_INTERACTION_RELEASED",
+                target == null ? null : target.id(),
+                reason
+        );
+        return reason;
+    }
+
+    private static void appendGoalJson(StringBuilder json, Goal goal) {
+        if (goal == null) {
+            json.append("null");
+            return;
+        }
+        json.append("{\"type\":").append(GSON.toJson(goal.type().name()))
+                .append(",\"targetEntity\":");
+        if (goal.targetEntityId() == null) json.append("null");
+        else json.append(GSON.toJson(goal.targetEntityId().toString()));
+        json.append(",\"priority\":").append(goal.priority())
+                .append(",\"expiresAt\":").append(goal.expiresAtTick())
+                .append(",\"rationale\":").append(GSON.toJson(goal.rationale()));
+        if (goal.targetPosition() != null) {
+            json.append(",\"targetPosition\":[")
+                    .append(goal.targetPosition().x()).append(',')
+                    .append(goal.targetPosition().y()).append(',')
+                    .append(goal.targetPosition().z()).append(']');
+        }
+        json.append('}');
+    }
+
+    private static void appendCommandJson(StringBuilder json, MotorCommand command) {
+        json.append("{\"forward\":").append(command.forward())
+                .append(",\"strafe\":").append(command.strafe())
+                .append(",\"jump\":").append(command.jump())
+                .append(",\"sneak\":").append(command.sneak())
+                .append(",\"sprint\":").append(command.sprint())
+                .append(",\"hasLookTarget\":").append(command.hasLookTarget())
+                .append(",\"lookYaw\":").append(command.lookYaw())
+                .append(",\"lookPitch\":").append(command.lookPitch())
+                .append(",\"hasMovementTarget\":").append(command.hasMovementTarget())
+                .append(",\"movementYaw\":").append(command.movementYaw())
+                .append(",\"description\":").append(GSON.toJson(command.description())).append('}');
     }
 
     public Optional<String> currentGoalName() {
@@ -223,6 +458,7 @@ public final class FriendBrain {
         root.put("AmbientGaze", this.ambientGaze.saveState());
         root.put("NeuralPolicy", this.neuralPolicy.saveState());
         root.put("GoalSelector", this.goalSelector.saveState());
+        root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
 
         if (this.currentGoal != null) {
             CompoundTag goal = new CompoundTag();
@@ -272,6 +508,7 @@ public final class FriendBrain {
         if (root.contains("GoalSelector", Tag.TAG_COMPOUND)) {
             this.goalSelector.loadState(root.getCompound("GoalSelector"));
         }
+        this.playerEngagementLastConfirmedTick = root.getLong("PlayerEngagementLastConfirmedTick");
 
         this.currentGoal = null;
         this.currentPlan = null;
@@ -324,9 +561,11 @@ public final class FriendBrain {
         );
     }
 
-    private void activate(Goal goal) {
+    private void activate(Goal goal, long gameTick) {
         this.currentGoal = goal;
         this.currentPlan = this.planner.createPlan(goal);
+        this.playerEngagementLastConfirmedTick = goal.type() == GoalType.APPROACH_PLAYER
+                || goal.type() == GoalType.SOCIALIZE ? gameTick : Long.MIN_VALUE;
         this.progressMonitor.reset();
         this.reactions.clear();
     }

@@ -673,6 +673,41 @@ final class GoalSelector {
         this.nextWanderTick = tag.getLong("NextWanderTick");
     }
 
+    static boolean isPlayerEngaged(
+            EntityObservation player,
+            PerceptionFrame frame,
+            MotivationState motivation,
+            RelationshipSystem relationships,
+            NeuralPolicy.NeuralDecision neural
+    ) {
+        if (player == null || !player.visible() || player.kind() != EntityKind.PLAYER
+                || player.distance() >= 20.0D
+                || relationships.avoidance(player.id()) >= 0.85D) {
+            return false;
+        }
+
+        if (player.lookingAtSelf()) {
+            return true;
+        }
+
+        if (isPlayerMovingAway(frame.self(), player)) {
+            return false;
+        }
+
+        boolean nearbySocialContact = player.distance() <= 6.0D
+                && neural.socialDrive() > 0.48F;
+        boolean familiarSocialContact = player.distance() <= 14.0D
+                && relationships.familiarity(player.id()) > 0.15D
+                && neural.socialDrive() > 0.72F;
+        return nearbySocialContact || familiarSocialContact;
+    }
+
+    static boolean isPlayerMovingAway(SelfState self, EntityObservation player) {
+        WorldVector away = player.position().subtract(self.position()).normalizeHorizontal();
+        double outwardSpeed = player.velocity().x() * away.x() + player.velocity().z() * away.z();
+        return outwardSpeed > 0.025D;
+    }
+
     Optional<Goal> select(
             PerceptionFrame frame,
             MotivationState motivation,
@@ -707,14 +742,8 @@ final class GoalSelector {
         }
 
         Optional<EntityObservation> player = entities.stream()
-                .filter(entity -> entity.visible() && entity.kind() == EntityKind.PLAYER)
-                .filter(entity -> entity.distance() < 20.0D)
-                .filter(entity -> relationships.avoidance(entity.id()) < 0.85D)
-                .filter(entity -> entity.lookingAtSelf()
-                        || (entity.distance() <= 6.0D && neural.socialDrive() > 0.48F)
-                        || (entity.distance() <= 14.0D
-                        && relationships.familiarity(entity.id()) > 0.15D
-                        && neural.socialDrive() > 0.72F))
+                .filter(entity -> entity.kind() == EntityKind.PLAYER)
+                .filter(entity -> isPlayerEngaged(entity, frame, motivation, relationships, neural))
                 .min(Comparator.comparingDouble(EntityObservation::distance));
 
         if (player.isPresent()) {

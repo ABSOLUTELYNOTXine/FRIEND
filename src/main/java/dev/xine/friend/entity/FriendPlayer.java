@@ -39,6 +39,7 @@ public final class FriendPlayer extends ServerPlayer {
     private long lastTraceTick = Long.MIN_VALUE;
     private long lastStallWarningTick = Long.MIN_VALUE;
     private long lastPhysicsTraceTick = Long.MIN_VALUE;
+    private String lastPerceptionDiagnostics = "{\"available\":false}";
 
     public FriendPlayer(MinecraftServer server, ServerLevel level, com.mojang.authlib.GameProfile profile) {
         super(server, level, profile);
@@ -144,7 +145,9 @@ public final class FriendPlayer extends ServerPlayer {
     @Override
     public void aiStep() {
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
-            BrainOutput brainOutput = this.brain.tick(MinecraftPerception.capture(this, serverLevel));
+            MinecraftPerception.CaptureResult perception = MinecraftPerception.captureDetailed(this, serverLevel);
+            this.lastPerceptionDiagnostics = perception.diagnosticsJson();
+            BrainOutput brainOutput = this.brain.tick(perception.frame());
             InputFrame input = brainOutput.inputFrame();
             this.lastBrainOutput = brainOutput;
             this.lastInput = input;
@@ -279,6 +282,10 @@ public final class FriendPlayer extends ServerPlayer {
 
         this.previousTracePosition = position;
         this.lastTraceTick = serverTick;
+
+        LOGGER.info("[FRIEND_PERCEPTION_JSON] {}", this.lastPerceptionDiagnostics);
+        LOGGER.info("[FRIEND_COGNITION_JSON] {}", this.brain.cognitionDiagnosticsJson());
+        LOGGER.info("[FRIEND_NEURAL_JSON] {}", this.brain.neuralDiagnosticsJson());
     }
 
     private static double round(double value) {

@@ -1,18 +1,21 @@
 # Diagnostics
 
-FRIEND writes structured server log records:
+FRIEND writes structured JSON snapshots into the normal Minecraft server log once per second. These records are generated for offline analysis and are not intended as player-facing text.
 
-| Tag | Meaning |
+| Tag | Contents |
 |---|---|
-| `[FRIEND_SPAWN]` | Generated identity, dimension, spawn position, game mode, cached skin state, and connection status |
-| `[FRIEND_SKIN]` | Skin lookup outcome, source account, or default-skin fallback |
-| `[FRIEND_DECISION]` | Changes to active goal, focus, action rationale, movement target, and requested inputs |
-| `[FRIEND_PHYSICS]` | The velocity produced by the normal player tick and the displacement applied after the server's player-position snap-back |
-| `[FRIEND_TRACE]` | Periodic position, velocity, movement input, grounded state, fall distance, gravity, collision, health, and connection listener |
-| `[FRIEND_MOTION_STALLED]` | The brain is requesting movement, but position is not changing measurably |
-| `[FRIEND_DAMAGE]` | Damage source, amount, whether the hit was accepted, and health before/after |
-| `[FRIEND_CONNECTION_ERROR]` | Exception while ticking the fake server connection |
+| `[FRIEND_PERCEPTION_JSON]` | Observer position/rotation, visible entities, nearby players rejected by the view cone, yaw/pitch offsets, line of sight, peripheral status, entity velocity, and rejection reason |
+| `[FRIEND_COGNITION_JSON]` | Motivation values, visible entities and relationships, focus, candidate and active goals, rationale/expiry, player-engagement status, reaction wait, plan step, neural outputs, and planned/final motor commands |
+| `[FRIEND_NEURAL_JSON]` | Full 26→64→64→8 evaluation: input signals, each first-layer neuron's sensory/recurrent connections, weights and contributions, previous membrane, potentials, candidate activation, gate, final activation, every second-layer incoming connection, and every output contribution |
+| `[FRIEND_DECISION]` | Compact goal/action transition marker |
+| `[FRIEND_PHYSICS]` | Velocity produced by the normal player tick and displacement applied after the server's position correction |
+| `[FRIEND_TRACE]` | Position, velocity, movement input, grounded state, collision, health, and connection state |
+| `[FRIEND_MOTION_STALLED]` | Movement requested without measurable progress |
+| `[FRIEND_DAMAGE]` | Damage source, amount, acceptance, and health before/after |
+| `[FRIEND_CONNECTION_ERROR]` | Exceptions during fake-connection ticking |
 
-The logs intentionally record the selected goal and action rationale. They do not attempt to print a fabricated private monologue. The trace interval is one second rather than every tick to keep the server log readable.
+Detailed JSON records are emitted once per second. Zero-weight connections are omitted; every non-zero connection is included with its actual weight and contribution. All 64 neurons in both hidden layers are included, even when their activation is close to zero.
 
-For an in-game diagnosis, attach the relevant section from `logs/latest.log`, especially `FRIEND_TRACE`, `FRIEND_DAMAGE`, and `FRIEND_MOTION_STALLED`.
+Player perception uses a 90-degree maximum yaw difference on either side of FRIEND's head direction, a 60-degree maximum pitch difference, and vanilla line-of-sight. The cognition snapshot separately records familiarity, trust, avoidance, outward velocity, and whether a player passes the social-engagement rule.
+
+The relevant records are in `logs/latest.log` and `logs/debug.log`. Matching timestamps and game ticks connect perception, cognition, and neural activation.
