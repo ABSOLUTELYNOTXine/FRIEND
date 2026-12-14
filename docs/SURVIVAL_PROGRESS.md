@@ -1,6 +1,6 @@
 # Survival Inventory and Progression
 
-This document defines the next survival layer for FRIEND after the 2026-12-14 field test, where the agent broke trees and then created several unrelated downward holes.
+This document defines the next survival layer for FRIEND after the 2026-12-14 field test, where the agent partially cut two trees, dug a roughly 2×1-block vertical entrance, reached an underground area, and then actively excavated a larger chamber from inside it.
 
 ## Existing vanilla foundation
 
@@ -71,7 +71,7 @@ Until a proper route planner exists, disable downward mining:
 - Prefer exposed resources at or above the agent's feet.
 - A future mine route needs a planned staircase or supported tunnel, depth budget and escape path.
 
-The field test showed three separate holes, including an approximately 1×2 opening, and apparent cobblestone drops while using an empty hand. The current destroyBlock(target, true, actor) forces drops and must be replaced with vanilla-correct harvest logic.
+The corrected screenshot review shows one roughly 2×1-block entrance leading down into an agent-excavated cavity that it was still enlarging. This is not just three unrelated shallow holes or a naturally generated cave: the agent had dug down and continued excavating the underground chamber. The surface screenshot also shows incomplete tree cutting and a separate small ground hole. The player reports cobblestone drops while using an empty hand. The current destroyBlock(target, true, actor) forces drops and must be replaced with vanilla-correct harvest logic. The excavation is an emergent sequence from the current nearest-known-block selector, not evidence that the agent understands mining strategy or deliberately planned a mine.
 
 ## Verified success criteria
 

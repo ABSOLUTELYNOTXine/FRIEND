@@ -46,9 +46,10 @@ Compilation proves only that the code is syntactically and structurally valid. U
 Player-reported in-game result:
 
 - FRIEND autonomously broke several trees; multiple log blocks were left nearby.
-- It then started mining downward and created three separate holes. One observed opening was approximately 1×2 blocks.
-- The agent appeared to mine at least one stone block with an empty hand, while cobblestone dropped.
-- This is the first reported observation of sustained autonomous world modification beyond simply following or turning toward the player. It is promising, but it is not yet evidence of deliberate shelter construction or safe resource planning.
+- It independently dug a roughly 2×1-block vertical entrance downward, reached an underground area, and was actively excavating a larger horizontal/irregular chamber from inside it. The first screenshot shows the agent standing inside the cavity it had excavated; the visible damaged block and dropped block items are consistent with active mining.
+- On the surface it had also cut some tree trunks but left parts of the trees standing, and it made a separate small ground hole. The tree work was incomplete rather than full-tree felling.
+- The observed result is sustained autonomous excavation, not merely movement through a pre-existing cave. The agent appears to chain nearby block-breaking actions into a larger excavation without a user-specified mining plan.
+- The player reports that stone was mined by hand and cobblestone dropped. This remains consistent with the forced-drop defect documented below.
 
 ### Confirmed implementation issue: forced block drops
 
@@ -77,7 +78,8 @@ Required fix:
 1. Observe FRIEND near trees and confirm only logs it actually targets are broken.
 2. Observe it near stone with an empty hand and check that no cobblestone is generated.
 3. Give it a suitable pickaxe and verify a normal stone drop.
-4. Check whether it continues creating separate holes or instead uses a safe, coherent mining route.
+4. Check whether it continues enlarging the same 2×1 entrance into an unplanned cavity, and whether it can stop, leave and return safely.
+5. Check whether it completes tree felling or repeatedly leaves upper logs behind.
 5. Verify that `npcMine` distinguishes successful block breaking from successful item drops and pickups.
 
 
