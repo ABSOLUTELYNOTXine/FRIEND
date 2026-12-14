@@ -12,6 +12,7 @@ import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Optional;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -270,7 +271,16 @@ public final class FriendBrain {
     }
 
     public void learnFromHuman(MinecraftPerception.CaptureResult perception, ServerPlayer demonstrator, HumanActionPacket sample) {
-        this.humanBehaviorModel.learn(perception.frame(), demonstrator, sample);
+        this.learnFromHuman(perception, demonstrator, sample, List.of());
+    }
+
+    public void learnFromHuman(
+            MinecraftPerception.CaptureResult perception,
+            ServerPlayer demonstrator,
+            HumanActionPacket sample,
+            List<String> events
+    ) {
+        this.humanBehaviorModel.learn(perception.frame(), demonstrator, sample, events);
     }
 
     public void recordDemonstratedBlockBreak(
