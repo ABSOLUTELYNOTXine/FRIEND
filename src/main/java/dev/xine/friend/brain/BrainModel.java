@@ -500,9 +500,9 @@ final class GoalSelector {
             SplittableRandom random = new SplittableRandom(this.seed ^ (frame.gameTick() / 100L));
             double angle = random.nextDouble(0.0D, Math.PI * 2.0D);
             double radius = random.nextDouble(7.0D, 15.0D);
-            WorldVector target = self.position().add(
+            WorldVector target = self.position().add(new WorldVector(
                     Math.cos(angle) * radius, 0.0D, Math.sin(angle) * radius
-            );
+            ));
             return Optional.of(new Goal(
                     GoalType.EXPLORE, null, target, 12, frame.gameTick() + 180L,
                     "No immediate social or safety task is present; exploring is useful"
