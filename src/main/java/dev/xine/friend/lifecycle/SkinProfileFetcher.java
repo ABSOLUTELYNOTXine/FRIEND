@@ -11,6 +11,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import net.minecraftforge.fml.loading.FMLPaths;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -23,18 +27,23 @@ public final class SkinProfileFetcher {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
-    private static final List<String> SKIN_SOURCE_ACCOUNTS = List.of(
-            "Musiclove21",
-            "dwim",
-            "Nickdimegs44",
-            "TheIvester",
-            "mareep4000",
-            "netherkiller101"
+    private static final List<String> DEFAULT_SKIN_SOURCE_ACCOUNTS = List.of(
+            "Musiclove21", "dwim", "Nickdimegs44", "TheIvester", "mareep4000", "netherkiller101",
+            "Notch", "Jeb_", "Dinnerbone", "Grumm", "Technoblade", "Dream", "Ranboo",
+            "TommyInnit", "Tubbo", "Philza", "Grian", "MumboJumbo", "CaptainSparklez",
+            "DanTDM", "Stampylonghead", "LDShadowLady", "EthosLab", "xisumavoid",
+            "GoodTimesWithScar", "ImpulseSV", "SmallishBeans", "GeminiTay", "FalseSymmetry",
+            "Smajor", "PearlescentMoon", "fWhip", "Keralis", "VintageBeef", "BdoubleO100"
     );
 
     public static CompletableFuture<SkinProfile> fetchRandom(long seed) {
+        return fetchRandom(seed, "");
+    }
+
+    public static CompletableFuture<SkinProfile> fetchRandom(long seed, String excludedSource) {
         return CompletableFuture.supplyAsync(() -> {
-            List<String> candidates = new ArrayList<>(SKIN_SOURCE_ACCOUNTS);
+            List<String> candidates = loadConfiguredAccounts();
+            candidates.removeIf(username -> username.equalsIgnoreCase(excludedSource == null ? "" : excludedSource));
             Collections.shuffle(candidates, new Random(seed));
 
             for (String username : candidates) {
@@ -48,6 +57,26 @@ public final class SkinProfileFetcher {
             }
             return null;
         });
+    }
+
+    private static List<String> loadConfiguredAccounts() {
+        Path poolFile = FMLPaths.CONFIGDIR.get().resolve("friend").resolve("skin-pool.txt");
+        try {
+            Files.createDirectories(poolFile.getParent());
+            if (Files.notExists(poolFile)) {
+                Files.write(poolFile, DEFAULT_SKIN_SOURCE_ACCOUNTS);
+            }
+            List<String> accounts = new ArrayList<>();
+            for (String line : Files.readAllLines(poolFile)) {
+                String username = line.trim();
+                if (username.matches("[A-Za-z0-9_]{3,16}") && !accounts.contains(username)) {
+                    accounts.add(username);
+                }
+            }
+            return accounts.isEmpty() ? new ArrayList<>(DEFAULT_SKIN_SOURCE_ACCOUNTS) : accounts;
+        } catch (IOException exception) {
+            return new ArrayList<>(DEFAULT_SKIN_SOURCE_ACCOUNTS);
+        }
     }
 
     private static SkinProfile fetch(String username) throws IOException, InterruptedException {
