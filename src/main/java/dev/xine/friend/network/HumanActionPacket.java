@@ -11,6 +11,13 @@ public final class HumanActionPacket {
     public static final int CONTAINER = 2;
     public static final int CHAT = 3;
     public static final int OTHER_SCREEN = 4;
+    public static final int KEY_DROP = 1;
+    public static final int KEY_SWAP_OFFHAND = 1 << 1;
+    public static final int KEY_INVENTORY = 1 << 2;
+    public static final int KEY_CHAT = 1 << 3;
+    public static final int KEY_PICK_BLOCK = 1 << 4;
+    public static final int KEY_PLAYER_LIST = 1 << 5;
+    public static final int KEY_PERSPECTIVE = 1 << 6;
 
     private final int sequence;
     private final long clientTick;
@@ -40,6 +47,7 @@ public final class HumanActionPacket {
     private final int[] inventoryCounts;
     private final int[] inventoryDamage;
     private final boolean inventoryChanged;
+    private final int keyMask;
 
     public HumanActionPacket(
             int sequence,
@@ -69,7 +77,8 @@ public final class HumanActionPacket {
             String[] inventoryItems,
             int[] inventoryCounts,
             int[] inventoryDamage,
-            boolean inventoryChanged
+            boolean inventoryChanged,
+            int keyMask
     ) {
         this.sequence = sequence;
         this.clientTick = clientTick;
@@ -99,6 +108,7 @@ public final class HumanActionPacket {
         this.inventoryCounts = normalizeInts(inventoryCounts);
         this.inventoryDamage = normalizeInts(inventoryDamage);
         this.inventoryChanged = inventoryChanged;
+        this.keyMask = keyMask & 0x7F;
     }
 
     public void encode(FriendlyByteBuf buffer) {
@@ -127,6 +137,7 @@ public final class HumanActionPacket {
         buffer.writeUtf(this.carriedItem, 256);
         buffer.writeVarInt(this.menuSlotCount);
         buffer.writeBoolean(this.inventoryChanged);
+        buffer.writeVarInt(this.keyMask);
         for (int i = 0; i < INVENTORY_SLOT_COUNT; i++) {
             buffer.writeUtf(this.inventoryItems[i], 256);
             buffer.writeByte(this.inventoryCounts[i]);
@@ -160,6 +171,7 @@ public final class HumanActionPacket {
         String carriedItem = buffer.readUtf(256);
         int menuSlotCount = buffer.readVarInt();
         boolean inventoryChanged = buffer.readBoolean();
+        int keyMask = buffer.readVarInt();
         String[] inventoryItems = new String[INVENTORY_SLOT_COUNT];
         int[] inventoryCounts = new int[INVENTORY_SLOT_COUNT];
         int[] inventoryDamage = new int[INVENTORY_SLOT_COUNT];
@@ -174,7 +186,7 @@ public final class HumanActionPacket {
                 yaw, pitch, yawDelta, pitchDelta, previousSelectedSlot, selectedSlot, screenMode,
                 screenWidth, screenHeight, mouseButton, mouseX, mouseY,
                 carriedCount, carriedItem, menuSlotCount,
-                inventoryItems, inventoryCounts, inventoryDamage, inventoryChanged
+                inventoryItems, inventoryCounts, inventoryDamage, inventoryChanged, keyMask
         );
     }
 
@@ -206,6 +218,8 @@ public final class HumanActionPacket {
     public int[] inventoryCounts() { return Arrays.copyOf(this.inventoryCounts, this.inventoryCounts.length); }
     public int[] inventoryDamage() { return Arrays.copyOf(this.inventoryDamage, this.inventoryDamage.length); }
     public boolean inventoryChanged() { return this.inventoryChanged; }
+    public int keyMask() { return this.keyMask; }
+    public boolean keyPressed(int mask) { return (this.keyMask & mask) != 0; }
 
     public String screenName() {
         return switch (this.screenMode) {
