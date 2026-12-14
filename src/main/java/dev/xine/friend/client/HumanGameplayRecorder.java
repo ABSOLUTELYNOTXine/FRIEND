@@ -119,6 +119,15 @@ public final class HumanGameplayRecorder {
         }
         lastMouseButton = -1;
 
+        int keyMask = 0;
+        if (minecraft.options.keyDrop.isDown()) keyMask |= HumanActionPacket.KEY_DROP;
+        if (minecraft.options.keySwapOffhand.isDown()) keyMask |= HumanActionPacket.KEY_SWAP_OFFHAND;
+        if (minecraft.options.keyInventory.isDown()) keyMask |= HumanActionPacket.KEY_INVENTORY;
+        if (minecraft.options.keyChat.isDown()) keyMask |= HumanActionPacket.KEY_CHAT;
+        if (minecraft.options.keyPickItem.isDown()) keyMask |= HumanActionPacket.KEY_PICK_BLOCK;
+        if (minecraft.options.keyPlayerList.isDown()) keyMask |= HumanActionPacket.KEY_PLAYER_LIST;
+        if (minecraft.options.keyTogglePerspective.isDown()) keyMask |= HumanActionPacket.KEY_PERSPECTIVE;
+
         FriendNetwork.sendToServer(new HumanActionPacket(
                 ++sequence,
                 clientTicks,
@@ -147,7 +156,8 @@ public final class HumanGameplayRecorder {
                 itemIds,
                 itemCounts,
                 itemDamage,
-                inventoryChanged
+                inventoryChanged,
+                keyMask
         ));
         previousSampledSelectedSlot = inventory.selected;
         jumpPressedSinceLastSample = false;
