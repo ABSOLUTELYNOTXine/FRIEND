@@ -461,7 +461,7 @@ public final class FriendPlayer extends ServerPlayer {
             if (this.getAttackStrengthScale(0.5F) >= 0.95F) {
                 Entity target = entityHit.getEntity();
                 this.swing(InteractionHand.MAIN_HAND);
-                this.gameMode.attack(this, target);
+                this.attack(target);
             }
             return;
         }
