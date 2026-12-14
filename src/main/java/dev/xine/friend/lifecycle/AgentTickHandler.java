@@ -29,7 +29,7 @@ public final class AgentTickHandler {
 
             try {
                 friend.tickFriendConnection();
-                if (!friend.isAlive()) {
+                if (friend.isRespawnPending() || !friend.isAlive()) {
                     AgentSpawnHandler.respawnDeadFriend(event.getServer(), friend, serverTick);
                     continue;
                 }

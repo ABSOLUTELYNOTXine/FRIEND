@@ -93,7 +93,7 @@ public final class FriendPlayer extends ServerPlayer {
     }
 
     public void applyDeferredMovement(long serverTick) {
-        if (this.isRemoved() || !this.isAlive() || this.isPassenger()) {
+        if (this.isRemoved() || !this.isAlive() || this.isPassenger() || this.respawnScheduled) {
             return;
         }
 
@@ -104,7 +104,7 @@ public final class FriendPlayer extends ServerPlayer {
         }
 
         if (this.lastPhysicsTraceTick == Long.MIN_VALUE
-                || serverTick - this.lastPhysicsTraceTick >= 20L) {
+                || serverTick - this.lastPhysicsTraceTick >= 100L) {
             Vec3 after = this.position();
             LOGGER.info(
                     "[FRIEND_PHYSICS] name={} tick={} velocity=({},{},{}) appliedDelta=({},{},{}) grounded={} horizontalCollision={} verticalCollision={}",
@@ -137,9 +137,12 @@ public final class FriendPlayer extends ServerPlayer {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        if (this.respawnScheduled) {
+            return false;
+        }
         float healthBefore = this.getHealth();
         boolean accepted = super.hurt(source, amount);
-        if (accepted && this.getHealth() < healthBefore) {
+        if (accepted && (this.getHealth() < healthBefore || this.respawnScheduled)) {
             net.minecraft.world.entity.Entity attacker = source.getEntity();
             this.brain.reportDamage(
                     attacker == null ? null : attacker.getUUID(),
@@ -149,7 +152,7 @@ public final class FriendPlayer extends ServerPlayer {
                     this.getX(),
                     this.getY(),
                     this.getZ(),
-                    healthBefore - this.getHealth(),
+                    this.respawnScheduled ? healthBefore : healthBefore - this.getHealth(),
                     this.level().getGameTime()
             );
         }
@@ -171,28 +174,51 @@ public final class FriendPlayer extends ServerPlayer {
     @Override
     public void die(DamageSource source) {
         if (this.respawnScheduled) {
-            super.die(source);
-            return;
-        }
-        super.die(source);
-        if (this.getHealth() > 0.0F) {
             return;
         }
 
         MinecraftServer server = this.getServer();
         if (server == null) {
+            super.die(source);
             return;
         }
 
-        long respawnTick = this.level().getGameTime() + 100L;
+        long now = this.level().getGameTime();
+        long respawnTick = now + 100L;
         AgentWorldData.get(server).scheduleRespawn(this.createRespawnSnapshot(), respawnTick);
         this.respawnScheduled = true;
+        this.setHealth(1.0F);
+        this.setNoGravity(true);
+        this.setDeltaMovement(Vec3.ZERO);
+        this.zza = 0.0F;
+        this.xxa = 0.0F;
+        this.level().broadcastEntityEvent(this, (byte) 3);
         LOGGER.info(
-                "[FRIEND_DEATH] name={} tick={} respawnAt={} delayTicks=100 preservedInventory=true preservedBrain=true",
+                "[FRIEND_DEATH] name={} tick={} respawnAt={} delayTicks=100 preservedInventory=true preservedBrain=true mode=downed",
                 this.getGameProfile().getName(),
-                this.level().getGameTime(),
+                now,
                 respawnTick
         );
+    }
+
+    public boolean isRespawnPending() {
+        return this.respawnScheduled;
+    }
+
+    public void completeScheduledRespawn(CompoundTag snapshot, BlockPos position, float yaw) {
+        this.restoreRespawnSnapshot(snapshot);
+        this.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
+        this.setYRot(yaw);
+        this.setYHeadRot(yaw);
+        this.setYBodyRot(yaw);
+        this.setXRot(0.0F);
+        this.setDeltaMovement(Vec3.ZERO);
+        this.fallDistance = 0.0F;
+        this.setNoGravity(false);
+        this.respawnScheduled = false;
+        this.jumpWasPressed = false;
+        this.applySurvivalPhysicsDefaults();
+        this.playerMotor.reset(yaw, yaw, 0.0F);
     }
 
     public CompoundTag createRespawnSnapshot() {
@@ -234,6 +260,14 @@ public final class FriendPlayer extends ServerPlayer {
 
     @Override
     public void aiStep() {
+        if (!this.level().isClientSide && this.respawnScheduled) {
+            this.setDeltaMovement(Vec3.ZERO);
+            this.zza = 0.0F;
+            this.xxa = 0.0F;
+            super.aiStep();
+            return;
+        }
+
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
             MinecraftPerception.CaptureResult perception = MinecraftPerception.captureDetailed(this, serverLevel);
             this.lastPerceptionDiagnostics = perception.diagnosticsJson();
@@ -310,7 +344,7 @@ public final class FriendPlayer extends ServerPlayer {
             this.lastDecisionSignature = signature;
         }
 
-        if (this.lastTraceTick != Long.MIN_VALUE && serverTick - this.lastTraceTick < 20L) {
+        if (this.lastTraceTick != Long.MIN_VALUE && serverTick - this.lastTraceTick < 100L) {
             return;
         }
 
@@ -373,9 +407,9 @@ public final class FriendPlayer extends ServerPlayer {
         this.previousTracePosition = position;
         this.lastTraceTick = serverTick;
 
-        LOGGER.info("[FRIEND_PERCEPTION_JSON] {}", this.lastPerceptionDiagnostics);
-        LOGGER.info("[FRIEND_COGNITION_JSON] {}", this.brain.cognitionDiagnosticsJson());
-        LOGGER.info("[FRIEND_NEURAL_JSON] {}", this.brain.neuralDiagnosticsJson());
+        LOGGER.debug("[FRIEND_PERCEPTION_JSON] {}", this.lastPerceptionDiagnostics);
+        LOGGER.debug("[FRIEND_COGNITION_JSON] {}", this.brain.cognitionDiagnosticsJson());
+        LOGGER.debug("[FRIEND_NEURAL_JSON] {}", this.brain.neuralDiagnosticsJson());
     }
 
     private static double round(double value) {

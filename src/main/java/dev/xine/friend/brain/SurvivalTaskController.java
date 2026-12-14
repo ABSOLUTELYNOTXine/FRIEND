@@ -17,6 +17,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.nbt.CompoundTag;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 
 import java.util.HashSet;
 import java.util.List;
@@ -24,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class SurvivalTaskController {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int MIN_BLUEPRINT_BLOCKS = 12;
     private static final int MAX_BLUEPRINT_BLOCKS = 80;
 
@@ -31,6 +34,8 @@ public final class SurvivalTaskController {
     private long miningStartedAt = Long.MIN_VALUE;
     private long lastSwingTick = Long.MIN_VALUE;
     private long nextMiningScanTick = Long.MIN_VALUE;
+    private float miningDamage;
+    private String miningBlockId = "";
 
     private BlockPos buildOrigin;
     private String activeBuildSignature = "";
@@ -218,24 +223,56 @@ public final class SurvivalTaskController {
             WorldSkillMemory skills,
             ServerLevel level
     ) {
-        if (this.miningTarget == null
-                || !level.getBlockState(this.miningTarget).isAir()
-                || frame.gameTick() >= this.nextMiningScanTick) {
+        if (this.miningTarget != null) {
+            BlockState activeState = level.getBlockState(this.miningTarget);
+            String activeId = activeState.isAir()
+                    ? ""
+                    : BuiltInRegistries.BLOCK.getKey(activeState.getBlock()).toString();
+            if (activeState.isAir()
+                    || activeState.getDestroySpeed(level, this.miningTarget) < 0.0F
+                    || (!this.miningBlockId.isEmpty() && !this.miningBlockId.equals(activeId))
+                    || (this.miningStartedAt != Long.MIN_VALUE
+                    && frame.gameTick() - this.miningStartedAt > 600L)) {
+                level.destroyBlockProgress(actor.getId(), this.miningTarget, -1);
+                this.resetMining();
+            }
+        }
+
+        if (this.miningTarget == null) {
+            if (frame.gameTick() < this.nextMiningScanTick) {
+                return Optional.empty();
+            }
             this.miningTarget = this.findMiningTarget(actor, demonstrator, frame, skills, level);
             this.nextMiningScanTick = frame.gameTick() + 20L;
             this.miningStartedAt = Long.MIN_VALUE;
+            this.miningDamage = 0.0F;
+            this.miningBlockId = "";
+            if (this.miningTarget == null) {
+                return Optional.empty();
+            }
+            BlockState selected = level.getBlockState(this.miningTarget);
+            this.miningBlockId = BuiltInRegistries.BLOCK.getKey(selected.getBlock()).toString();
+            LOGGER.info("[FRIEND_MINING] target={} block={} result=selected",
+                    this.miningTarget, this.miningBlockId);
         }
-        if (this.miningTarget == null) return Optional.empty();
 
         BlockPos target = this.miningTarget;
         BlockState state = level.getBlockState(target);
         if (state.isAir() || state.getDestroySpeed(level, target) < 0.0F) {
+            level.destroyBlockProgress(actor.getId(), target, -1);
             this.resetMining();
             return Optional.empty();
         }
 
         String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        if (!blockId.equals(this.miningBlockId)) {
+            level.destroyBlockProgress(actor.getId(), target, -1);
+            this.resetMining();
+            return Optional.empty();
+        }
+
         if (!equipLearnedTool(actor, skills.preferredToolFor(blockId), state)) {
+            level.destroyBlockProgress(actor.getId(), target, -1);
             this.resetMining();
             return Optional.empty();
         }
@@ -243,7 +280,6 @@ public final class SurvivalTaskController {
         Vec3 targetCenter = Vec3.atCenterOf(target);
         double distance = actor.getEyePosition().distanceTo(targetCenter);
         if (distance > 4.55D) {
-            this.miningStartedAt = Long.MIN_VALUE;
             return Optional.of(this.moveToward(
                     frame, targetCenter.x, targetCenter.y, targetCenter.z,
                     "Approaching a resource block learned from the player"
@@ -258,34 +294,55 @@ public final class SurvivalTaskController {
                 actor
         ));
         if (!(sight instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(target)) {
+            level.destroyBlockProgress(actor.getId(), target, -1);
             this.resetMining();
+            this.nextMiningScanTick = frame.gameTick() + 10L;
             return Optional.empty();
         }
 
         if (this.miningStartedAt == Long.MIN_VALUE) {
             this.miningStartedAt = frame.gameTick();
+            this.miningDamage = 0.0F;
         }
+
         if (this.lastSwingTick == Long.MIN_VALUE || frame.gameTick() - this.lastSwingTick >= 5L) {
             actor.swing(InteractionHand.MAIN_HAND);
             this.lastSwingTick = frame.gameTick();
         }
 
-        float hardness = state.getDestroySpeed(level, target);
-        float speed = Math.max(0.1F, actor.getMainHandItem().getDestroySpeed(state));
-        long requiredTicks = Math.max(5L, Math.min(240L, (long) Math.ceil(70.0D * hardness / speed)));
-        if (frame.gameTick() - this.miningStartedAt >= requiredTicks) {
+        float damagePerTick = state.getDestroyProgress(actor, level, target);
+        if (!Float.isFinite(damagePerTick) || damagePerTick <= 0.0F) {
+            level.destroyBlockProgress(actor.getId(), target, -1);
+            LOGGER.info("[FRIEND_MINING] target={} block={} result=unbreakable_with_current_tool tool={}",
+                    target, blockId, BuiltInRegistries.ITEM.getKey(actor.getMainHandItem().getItem()));
+            this.resetMining();
+            this.nextMiningScanTick = frame.gameTick() + 40L;
+            return Optional.empty();
+        }
+
+        this.miningDamage = Math.min(1.0F, this.miningDamage + damagePerTick);
+        int destroyStage = Mth.clamp((int) (this.miningDamage * 10.0F), 0, 9);
+        level.destroyBlockProgress(actor.getId(), target, destroyStage);
+
+        if (this.miningDamage >= 1.0F) {
             ItemStack tool = actor.getMainHandItem();
             boolean destroyed = level.destroyBlock(target, true, actor);
-            if (destroyed) {
-                if (tool.isDamageableItem()) {
-                    tool.hurtAndBreak(1, actor, entity -> entity.broadcastBreakEvent(InteractionHand.MAIN_HAND));
-                }
-                this.resetMining();
-                this.nextMiningScanTick = frame.gameTick() + 12L;
-                return Optional.of(MotorCommand.idle("Finished mining a demonstrated resource block"));
+            level.destroyBlockProgress(actor.getId(), target, -1);
+            if (destroyed && tool.isDamageableItem()) {
+                tool.hurtAndBreak(1, actor, entity ->
+                        entity.broadcastBreakEvent(InteractionHand.MAIN_HAND));
             }
+            LOGGER.info("[FRIEND_MINING] target={} block={} result={} ticks={} tool={}",
+                    target,
+                    blockId,
+                    destroyed ? "broken" : "failed",
+                    frame.gameTick() - this.miningStartedAt,
+                    BuiltInRegistries.ITEM.getKey(tool.getItem()));
             this.resetMining();
-            return Optional.empty();
+            this.nextMiningScanTick = frame.gameTick() + 12L;
+            return Optional.of(MotorCommand.idle(
+                    destroyed ? "Finished mining a demonstrated resource block" : "Mining attempt failed; checking the world again"
+            ));
         }
 
         return Optional.of(new MotorCommand(
@@ -324,7 +381,7 @@ public final class SurvivalTaskController {
             if (!known.contains(blockId) || skills.wasRecentlyPlacedAt(pos.asLong())) continue;
             double distanceSq = actor.distanceToSqr(Vec3.atCenterOf(pos));
             if (distanceSq > 144.0D) continue;
-            if (demonstrator != null && demonstrator.distanceToSqr(Vec3.atCenterOf(pos)) < 64.0D) continue;
+            if (demonstrator != null && demonstrator.distanceToSqr(Vec3.atCenterOf(pos)) < 16.0D) continue;
             Vec3 eye = actor.getEyePosition();
             Vec3 target = Vec3.atCenterOf(pos);
             HitResult hit = level.clip(new ClipContext(
@@ -368,7 +425,7 @@ public final class SurvivalTaskController {
                 strafe,
                 jump,
                 false,
-                forward > 0.6F && absoluteYaw < 12.0F && horizontal > 8.0D,
+                forward > 0.6F && absoluteYaw < 15.0F && horizontal > 10.0D,
                 true,
                 desiredYaw,
                 pitch,
@@ -458,6 +515,8 @@ public final class SurvivalTaskController {
     private void resetMining() {
         this.miningTarget = null;
         this.miningStartedAt = Long.MIN_VALUE;
+        this.miningDamage = 0.0F;
+        this.miningBlockId = "";
     }
 
     public CompoundTag saveState() {

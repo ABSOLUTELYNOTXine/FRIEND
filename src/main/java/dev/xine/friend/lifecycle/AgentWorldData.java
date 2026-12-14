@@ -100,6 +100,10 @@ public final class AgentWorldData extends SavedData {
         return this.respawnAtTick >= 0L && tick >= this.respawnAtTick;
     }
 
+    public boolean hasPendingRespawn() {
+        return this.respawnAtTick >= 0L && !this.pendingRespawnSnapshot.isEmpty();
+    }
+
     public void delayRespawn(long tick) {
         this.respawnAtTick = Math.max(0L, tick);
         this.setDirty();

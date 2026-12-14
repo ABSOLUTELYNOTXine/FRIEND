@@ -142,6 +142,12 @@ public final class HumanBehaviorModel {
         boolean learnedJump = frame.self().onGround() && prediction[2] > 0.35F;
         boolean learnedSneak = prediction[3] > 0.45F;
         boolean learnedSprint = forward > 0.15F && prediction[4] > 0.35F;
+        float predictedYawDelta = clamp(prediction[11] * 90.0F, -18.0F, 18.0F) * 0.18F;
+        float predictedPitchDelta = clamp(prediction[12] * 45.0F, -10.0F, 10.0F) * 0.18F;
+        float baseLookYaw = command.hasLookTarget() ? command.lookYaw() : frame.self().yaw();
+        float baseLookPitch = command.hasLookTarget() ? command.lookPitch() : frame.self().pitch();
+        float learnedLookYaw = wrapDegrees(baseLookYaw + predictedYawDelta);
+        float learnedLookPitch = clamp(baseLookPitch + predictedPitchDelta, -90.0F, 90.0F);
         return new MotorCommand(
                 forward,
                 strafe,
@@ -149,8 +155,8 @@ public final class HumanBehaviorModel {
                 command.sneak() || learnedSneak,
                 command.sprint() || learnedSprint,
                 command.hasLookTarget(),
-                command.lookYaw(),
-                command.lookPitch(),
+                command.hasLookTarget() ? learnedLookYaw : command.lookYaw(),
+                command.hasLookTarget() ? learnedLookPitch : command.lookPitch(),
                 command.focusEntityId(),
                 command.description() + " [human imitation blend]",
                 command.hasMovementTarget(),

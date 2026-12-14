@@ -83,12 +83,25 @@ public final class PlayerMotor {
         );
         this.pendingMovementTarget = false;
 
-        float forwardRate = Math.abs(input.forward()) > Math.abs(this.forwardInput) ? 2.4F : 3.8F;
-        float strafeRate = Math.abs(input.strafe()) > Math.abs(this.strafeInput) ? 2.8F : 4.2F;
+        float forwardRate = Math.abs(input.forward()) > Math.abs(this.forwardInput) ? 8.0F : 12.0F;
+        float strafeRate = Math.abs(input.strafe()) > Math.abs(this.strafeInput) ? 9.0F : 13.0F;
         this.forwardInput = approach(this.forwardInput, input.forward(), forwardRate * dt);
         this.strafeInput = approach(this.strafeInput, input.strafe(), strafeRate * dt);
 
         return new Output(newHeadYaw, newBodyYaw, newPitch, this.forwardInput, this.strafeInput);
+    }
+
+    public void reset(float headYaw, float currentBodyYaw, float currentPitch) {
+        this.headYaw.reset(headYaw);
+        this.bodyYaw.reset(currentBodyYaw);
+        this.pitch.reset(currentPitch);
+        this.targetYaw = AngularMotionController.wrapDegrees(headYaw);
+        this.targetPitch = Mth.clamp(currentPitch, -90.0F, 90.0F);
+        this.pendingLookTarget = false;
+        this.pendingMovementTarget = false;
+        this.forwardInput = 0.0F;
+        this.strafeInput = 0.0F;
+        this.initialized = true;
     }
 
     public float getBodyYaw() {

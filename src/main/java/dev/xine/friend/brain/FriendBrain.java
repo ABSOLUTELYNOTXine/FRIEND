@@ -148,13 +148,6 @@ public final class FriendBrain {
         MotorCommand command = this.neuralPolicy.modulate(
                 execution.command(), neural, frame.self()
         );
-        command = this.humanBehaviorModel.applyLearnedMovement(
-                command,
-                frame,
-                actor,
-                this.currentGoal != null && this.currentGoal.type() == GoalType.EXPLORE
-        );
-
         if (execution.failed()) {
             this.memory.recordEvent(
                     frame.gameTick(),
@@ -191,6 +184,15 @@ public final class FriendBrain {
                 command = survivalCommand.get();
             }
         }
+
+        command = this.humanBehaviorModel.applyLearnedMovement(
+                command,
+                frame,
+                actor,
+                this.currentGoal == null
+                        || this.currentGoal.type() == GoalType.EXPLORE
+                        || this.currentGoal.type() == GoalType.IDLE
+        );
 
         boolean attentionEngaged = command.hasLookTarget();
         Optional<GazeTarget> ambientTarget = this.ambientGaze.update(frame, attentionEngaged);

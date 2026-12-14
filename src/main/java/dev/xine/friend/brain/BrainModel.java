@@ -796,7 +796,7 @@ final class GoalSelector {
         if (frame.gameTick() >= this.nextWanderTick) {
             this.nextWanderTick = frame.gameTick() + 160L + random.nextLong(220L);
             double angle = random.nextDouble(0.0D, Math.PI * 2.0D);
-            double radius = random.nextDouble(4.5D, 10.5D);
+            double radius = random.nextDouble(12.0D, 18.0D);
             WorldVector target = self.position().add(new WorldVector(
                     Math.cos(angle) * radius, 0.0D, Math.sin(angle) * radius
             ));
@@ -1098,8 +1098,10 @@ final class PlanExecutor {
                 ? Math.copySign(0.14F, yawError)
                 : 0.0F;
         boolean sprint = plan.goal().type() == GoalType.EXPLORE
-                && distance > 13.0D
-                && Math.abs(yawError) < 15.0F;
+                && distance > 9.0D
+                && Math.abs(yawError) < 18.0F
+                && !steeringAroundObstacle
+                && frame.self().onGround();
 
         return new PlanExecution(new MotorCommand(
                 forward, strafe, false, false, sprint, true, desiredYaw, desiredPitch,
