@@ -105,7 +105,16 @@ public final class HumanBehaviorModel {
     }
 
     public void learn(PerceptionFrame frame, ServerPlayer demonstrator, HumanActionPacket sample) {
-        this.temporalPolicy.observeDemonstration(frame, demonstrator, sample);
+        this.learn(frame, demonstrator, sample, List.of());
+    }
+
+    public void learn(
+            PerceptionFrame frame,
+            ServerPlayer demonstrator,
+            HumanActionPacket sample,
+            List<String> events
+    ) {
+        this.temporalPolicy.observeDemonstration(frame, demonstrator, sample, events);
         float[] input = encode(frame, demonstrator, sample);
         float[] target = new float[OUTPUT_COUNT];
         boolean[] mask = outputMaskForScreenMode(sample.screenMode());
