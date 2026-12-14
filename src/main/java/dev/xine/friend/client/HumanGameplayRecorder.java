@@ -24,6 +24,7 @@ public final class HumanGameplayRecorder {
     private static final int SAMPLE_INTERVAL_TICKS = 4;
     private static int clientTicks;
     private static int sequence;
+    private static boolean jumpPressedSinceLastSample;
     private static float previousYaw;
     private static float previousPitch;
     private static boolean hasPreviousRotation;
@@ -45,10 +46,15 @@ public final class HumanGameplayRecorder {
         }
 
         clientTicks++;
+        int screenMode = screenMode(minecraft);
+        if (screenMode == HumanActionPacket.GAME && minecraft.options.keyJump.isDown()) {
+            jumpPressedSinceLastSample = true;
+        } else if (screenMode != HumanActionPacket.GAME) {
+            jumpPressedSinceLastSample = false;
+        }
         if (clientTicks % SAMPLE_INTERVAL_TICKS != 0) return;
 
         var player = minecraft.player;
-        int screenMode = screenMode(minecraft);
         float forward = 0.0F;
         float strafe = 0.0F;
         boolean jump = false;
@@ -61,9 +67,9 @@ public final class HumanGameplayRecorder {
                     - (minecraft.options.keyDown.isDown() ? 1.0F : 0.0F);
             strafe = (minecraft.options.keyRight.isDown() ? 1.0F : 0.0F)
                     - (minecraft.options.keyLeft.isDown() ? 1.0F : 0.0F);
-            jump = minecraft.options.keyJump.isDown();
+            jump = jumpPressedSinceLastSample;
             sneak = minecraft.options.keyShift.isDown();
-            sprint = minecraft.options.keySprint.isDown();
+            sprint = player.isSprinting();
             attack = minecraft.options.keyAttack.isDown();
             use = minecraft.options.keyUse.isDown();
         }
@@ -141,6 +147,7 @@ public final class HumanGameplayRecorder {
                 itemDamage,
                 inventoryChanged
         ));
+        jumpPressedSinceLastSample = false;
     }
 
     @SubscribeEvent
@@ -163,6 +170,7 @@ public final class HumanGameplayRecorder {
     private static void reset() {
         hasPreviousRotation = false;
         hasPreviousInventoryHash = false;
+        jumpPressedSinceLastSample = false;
         lastMouseButton = -1;
         lastMouseTick = Long.MIN_VALUE;
     }

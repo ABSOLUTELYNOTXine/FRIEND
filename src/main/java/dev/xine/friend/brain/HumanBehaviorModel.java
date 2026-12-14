@@ -139,12 +139,15 @@ public final class HumanBehaviorModel {
 
         float forward = clamp(command.forward() * (1.0F - blend) + learnedForward * blend, -1.0F, 1.0F);
         float strafe = clamp(command.strafe() * (1.0F - blend) + learnedStrafe * blend, -1.0F, 1.0F);
+        boolean learnedJump = frame.self().onGround() && prediction[2] > 0.35F;
+        boolean learnedSneak = prediction[3] > 0.45F;
+        boolean learnedSprint = forward > 0.15F && prediction[4] > 0.35F;
         return new MotorCommand(
                 forward,
                 strafe,
-                command.jump(),
-                command.sneak(),
-                command.sprint(),
+                command.jump() || learnedJump,
+                command.sneak() || learnedSneak,
+                command.sprint() || learnedSprint,
                 command.hasLookTarget(),
                 command.lookYaw(),
                 command.lookPitch(),
