@@ -5,6 +5,8 @@
 - A first direct observation creates entity memory and a discovery episode.
 - An entity not currently visible remains remembered with declining confidence.
 - Player relationship records and the active goal survive entity NBT save/load.
+- Directly observed blocks survive NBT save/load and retain their block identifiers.
+- Block memory stays bounded and confidence decays with time since the last observation.
 - Attention prefers a nearby hostile over a distant passive entity.
 - Attention inertia prevents equal-salience targets from causing rapid focus oscillation.
 - Direct observations outrank equally distant peripheral observations.

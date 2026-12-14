@@ -22,6 +22,7 @@ The project now contains the first integrated cognitive loop:
 12. NBT persistence for memories, motivations, relationship records, attention, working memory, and the current goal.
 13. A directional visual field with weaker peripheral observations and no automatic vision behind the agent.
 14. Occasional ambient gaze shifts during quiet periods, with long dwell times and bounded movement.
+15. Visible-block ray sensing and a bounded, time-decaying local world memory.
 
 The first integrated behaviours are cautious distance-making around nearby hostiles, approaching a visible player, quiet social presence, observing a newly noticed passive entity, and occasional exploration when no stronger goal exists.
 

@@ -15,6 +15,7 @@ public final class FriendBrain {
     private static final long NANOS_PER_GAME_TICK = 50_000_000L;
 
     private final MemorySystem memory = new MemorySystem();
+    private final WorldMemory worldMemory = new WorldMemory();
     private final AttentionSystem attention = new AttentionSystem();
     private final MotivationSystem motivations = new MotivationSystem();
     private final RelationshipSystem relationships = new RelationshipSystem();
@@ -49,6 +50,7 @@ public final class FriendBrain {
         }
 
         Set<UUID> newlyObserved = this.memory.update(frame);
+        this.worldMemory.update(frame.blocks(), frame.gameTick());
         this.relationships.update(frame);
         MotivationState motivation = this.motivations.update(frame, newlyObserved);
         Optional<EntityObservation> focus = this.attention.select(frame, newlyObserved);
@@ -184,6 +186,10 @@ public final class FriendBrain {
         return this.memory.knownEntities(gameTick).size();
     }
 
+    public int rememberedBlockCount(long gameTick) {
+        return this.worldMemory.knownBlocks(gameTick).size();
+    }
+
     public int recentEpisodeCount() {
         return this.memory.recentEpisodes().size();
     }
@@ -199,6 +205,7 @@ public final class FriendBrain {
     public CompoundTag saveState() {
         CompoundTag root = new CompoundTag();
         root.put("Memory", this.memory.saveState());
+        root.put("WorldMemory", this.worldMemory.saveState());
         root.put("Motivations", this.motivations.saveState());
         root.put("Relationships", this.relationships.saveState());
         root.put("Attention", this.attention.saveState());
@@ -228,6 +235,9 @@ public final class FriendBrain {
     public void loadState(CompoundTag root) {
         if (root.contains("Memory", Tag.TAG_COMPOUND)) {
             this.memory.loadState(root.getCompound("Memory"));
+        }
+        if (root.contains("WorldMemory", Tag.TAG_COMPOUND)) {
+            this.worldMemory.loadState(root.getCompound("WorldMemory"));
         }
         if (root.contains("Motivations", Tag.TAG_COMPOUND)) {
             this.motivations.loadState(root.getCompound("Motivations"));

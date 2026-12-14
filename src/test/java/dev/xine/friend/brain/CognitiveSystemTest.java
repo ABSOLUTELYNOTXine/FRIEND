@@ -122,6 +122,24 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void visibleBlockMemoryCanBeSavedAndRestored() {
+        WorldMemory memory = new WorldMemory();
+        memory.update(List.of(new BlockObservation(
+                123456L,
+                "minecraft:stone",
+                4.5D,
+                40L
+        )), 40L);
+
+        CompoundTag saved = memory.saveState();
+        WorldMemory restored = new WorldMemory();
+        restored.loadState(saved);
+
+        assertEquals("minecraft:stone", restored.get(123456L).orElseThrow().blockId());
+        assertEquals(1, restored.get(123456L).orElseThrow().observationCount());
+    }
+
+    @Test
     void directVisionOutranksPeripheralVision() {
         UUID directId = UUID.randomUUID();
         UUID peripheralId = UUID.randomUUID();
@@ -158,6 +176,7 @@ class CognitiveSystemTest {
                 tick,
                 new SelfState(WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld"),
                 entities,
+                List.of(),
                 EnvironmentState.EMPTY
         );
     }

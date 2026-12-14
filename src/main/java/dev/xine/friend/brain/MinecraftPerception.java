@@ -1,6 +1,7 @@
 package dev.xine.friend.brain;
 
 import dev.xine.friend.entity.SilentPlayerEntity;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -8,9 +9,15 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class MinecraftPerception {
     private static final double PERCEPTION_RADIUS = 24.0D;
@@ -67,6 +74,7 @@ public final class MinecraftPerception {
             ));
         }
 
+        List<BlockObservation> blockObservations = captureVisibleBlocks(self, level);
         return new PerceptionFrame(
                 level.getGameTime(),
                 new SelfState(
@@ -80,7 +88,70 @@ public final class MinecraftPerception {
                         level.dimension().location().toString()
                 ),
                 observations,
+                blockObservations,
                 new EnvironmentState(level.getDayTime(), level.isRaining(), level.isThundering())
+        );
+    }
+
+    private static List<BlockObservation> captureVisibleBlocks(
+            dev.xine.friend.entity.SilentPlayerEntity self,
+            ServerLevel level
+    ) {
+        Vec3 eye = self.getEyePosition();
+        float[][] rayOffsets = {
+                {0.0F, 0.0F},
+                {-22.0F, 0.0F},
+                {22.0F, 0.0F},
+                {-45.0F, 8.0F},
+                {45.0F, 8.0F},
+                {0.0F, -18.0F}
+        };
+        Map<Long, BlockObservation> observed = new LinkedHashMap<>();
+
+        for (float[] offset : rayOffsets) {
+            Vec3 direction = viewVector(
+                    self.getYHeadRot() + offset[0],
+                    self.getXRot() + offset[1]
+            );
+            Vec3 end = eye.add(direction.scale(12.0D));
+            HitResult hit = level.clip(new ClipContext(
+                    eye,
+                    end,
+                    ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,
+                    self
+            ));
+
+            if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK) {
+                continue;
+            }
+
+            BlockPos position = blockHit.getBlockPos();
+            var state = level.getBlockState(position);
+            if (state.isAir()) {
+                continue;
+            }
+
+            long packedPosition = position.asLong();
+            observed.putIfAbsent(packedPosition, new BlockObservation(
+                    packedPosition,
+                    BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                    eye.distanceTo(blockHit.getLocation()),
+                    level.getGameTime()
+            ));
+        }
+
+        return List.copyOf(observed.values());
+    }
+
+    private static Vec3 viewVector(float yaw, float pitch) {
+        float yawRadians = -yaw * Mth.DEG_TO_RAD - (float) Math.PI;
+        float pitchRadians = -pitch * Mth.DEG_TO_RAD;
+        float horizontalScale = -Mth.cos(pitchRadians);
+        return new Vec3(
+                Mth.sin(yawRadians) * horizontalScale,
+                Mth.sin(pitchRadians),
+                Mth.cos(yawRadians) * horizontalScale
         );
     }
 

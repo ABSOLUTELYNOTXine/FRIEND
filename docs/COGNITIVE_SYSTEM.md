@@ -30,11 +30,20 @@ Unseen entities are absent from the current observation frame. Previously seen e
 
 The first adapter does not yet include sound, block-state inspection, light-level sensing, or a ray-based visual field. Those sensors must be added as separate sources with timestamps and confidence, not by allowing the planner to query arbitrary world state.
 
+## Local world model
+
+The perception adapter samples a small set of rays from the eye position in the current gaze direction and nearby peripheral directions. It records only the first collidable block hit on each ray. The resulting block observations are stored separately from entity memory, keyed by packed block position.
+
+World memory tracks block identity, first-seen tick, last-seen tick, and observation count. It is bounded to 512 entries and old entries lose confidence and are eventually pruned. The data is persisted with the entity. This is a sparse visual sample, not a full map: it cannot claim knowledge of unobserved space behind a wall or beyond the ray range.
+
+The current path planner still does not consume this map to route around obstacles. The map is a sensory and memory foundation, not finished navigation.
+
 ## Memory
 
 The MemorySystem currently has two layers:
 
 - Entity memory: identity, type, name, kind, first-seen tick, last-seen tick, last known position, and observation count.
+- Block memory: directly observed block identity, packed position, first-seen tick, last-seen tick, and observation count.
 - Episodic memory: a bounded queue of discoveries, notable movement, and failed/stalled movement plans.
 
 Entity confidence decays with time since last direct observation. Old memories are pruned after 24,000 ticks. Episodic memory is bounded so the world does not accumulate unbounded history.

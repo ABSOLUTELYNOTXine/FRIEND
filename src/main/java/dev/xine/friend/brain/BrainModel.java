@@ -119,10 +119,36 @@ record EnvironmentState(long dayTime, boolean raining, boolean thundering) {
     }
 }
 
+record BlockObservation(
+        long packedPosition,
+        String blockId,
+        double distance,
+        long observedAtTick
+) {
+    BlockObservation {
+        blockId = blockId == null ? "unknown" : blockId;
+        distance = Math.max(0.0D, distance);
+    }
+}
+
+record BlockMemory(
+        long packedPosition,
+        String blockId,
+        long firstSeenTick,
+        long lastSeenTick,
+        int observationCount
+) {
+    double confidenceAt(long gameTick) {
+        long age = Math.max(0L, gameTick - this.lastSeenTick());
+        return Math.max(0.0D, 1.0D - age / 12000.0D);
+    }
+}
+
 record PerceptionFrame(
         long gameTick,
         SelfState self,
         List<EntityObservation> entities,
+        List<BlockObservation> blocks,
         EnvironmentState environment
 ) {
     PerceptionFrame {
@@ -130,7 +156,89 @@ record PerceptionFrame(
             throw new IllegalArgumentException("A perception frame requires self state");
         }
         entities = List.copyOf(entities == null ? List.of() : entities);
+        blocks = List.copyOf(blocks == null ? List.of() : blocks);
         environment = environment == null ? EnvironmentState.EMPTY : environment;
+    }
+}
+
+final class WorldMemory {
+    private static final int MAX_BLOCKS = 512;
+    private static final long BLOCK_MEMORY_TTL = 12000L;
+    private final Map<Long, BlockMemory> blocks = new HashMap<>();
+
+    void update(List<BlockObservation> observations, long gameTick) {
+        for (BlockObservation observation : observations) {
+            BlockMemory previous = this.blocks.get(observation.packedPosition());
+            this.blocks.put(observation.packedPosition(), new BlockMemory(
+                    observation.packedPosition(),
+                    observation.blockId(),
+                    previous == null ? observation.observedAtTick() : previous.firstSeenTick(),
+                    observation.observedAtTick(),
+                    previous == null ? 1 : previous.observationCount() + 1
+            ));
+        }
+
+        this.blocks.values().removeIf(memory ->
+                gameTick - memory.lastSeenTick() > BLOCK_MEMORY_TTL
+        );
+
+        if (this.blocks.size() > MAX_BLOCKS) {
+            this.blocks.values().stream()
+                    .sorted((first, second) -> Long.compare(
+                            first.lastSeenTick(),
+                            second.lastSeenTick()
+                    ))
+                    .limit(this.blocks.size() - MAX_BLOCKS)
+                    .map(BlockMemory::packedPosition)
+                    .toList()
+                    .forEach(this.blocks::remove);
+        }
+    }
+
+    Optional<BlockMemory> get(long packedPosition) {
+        return Optional.ofNullable(this.blocks.get(packedPosition));
+    }
+
+    List<BlockMemory> knownBlocks(long gameTick) {
+        List<BlockMemory> result = new ArrayList<>();
+        for (BlockMemory memory : this.blocks.values()) {
+            if (memory.confidenceAt(gameTick) > 0.0D) {
+                result.add(memory);
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    CompoundTag saveState() {
+        CompoundTag root = new CompoundTag();
+        ListTag entries = new ListTag();
+        for (BlockMemory memory : this.blocks.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putLong("Position", memory.packedPosition());
+            entry.putString("Block", memory.blockId());
+            entry.putLong("FirstSeen", memory.firstSeenTick());
+            entry.putLong("LastSeen", memory.lastSeenTick());
+            entry.putInt("Observations", memory.observationCount());
+            entries.add(entry);
+        }
+        root.put("Blocks", entries);
+        return root;
+    }
+
+    void loadState(CompoundTag root) {
+        this.blocks.clear();
+        ListTag entries = root.getList("Blocks", Tag.TAG_COMPOUND);
+        for (int i = Math.max(0, entries.size() - MAX_BLOCKS); i < entries.size(); i++) {
+            CompoundTag entry = entries.getCompound(i);
+            long position = entry.getLong("Position");
+            this.blocks.put(position, new BlockMemory(
+                    position,
+                    entry.getString("Block"),
+                    entry.getLong("FirstSeen"),
+                    entry.getLong("LastSeen"),
+                    Math.max(1, entry.getInt("Observations"))
+            ));
+        }
     }
 }
 
