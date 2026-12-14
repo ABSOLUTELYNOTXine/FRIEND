@@ -1,5 +1,6 @@
 package dev.xine.friend.brain;
 
+import com.google.gson.Gson;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -20,10 +21,29 @@ import java.util.List;
 import java.util.Map;
 
 public final class MinecraftPerception {
+    private static final Gson GSON = new Gson();
     private static final double PERCEPTION_RADIUS = 38.0D;
+    private static final double MAX_VIEW_YAW = 90.0D;
+    private static final double MAX_VIEW_PITCH = 60.0D;
 
     public static PerceptionFrame capture(ServerPlayer self, ServerLevel level) {
+        return captureDetailed(self, level).frame();
+    }
+
+    public static CaptureResult captureDetailed(ServerPlayer self, ServerLevel level) {
         List<EntityObservation> observations = new ArrayList<>();
+        StringBuilder diagnostic = new StringBuilder(4096);
+        diagnostic.append("{\"tick\":").append(level.getGameTime())
+                .append(",\"observer\":{\"x\":").append(number(self.getX()))
+                .append(",\"y\":").append(number(self.getY()))
+                .append(",\"z\":").append(number(self.getZ()))
+                .append(",\"headYaw\":").append(number(self.getYHeadRot()))
+                .append(",\"pitch\":").append(number(self.getXRot()))
+                .append(",\"maxYawDifference\":").append(number(MAX_VIEW_YAW))
+                .append(",\"maxPitchDifference\":").append(number(MAX_VIEW_PITCH))
+                .append("},\"candidates\":[");
+        boolean firstCandidate = true;
+
         for (Entity entity : level.getEntitiesOfClass(
                 Entity.class,
                 self.getBoundingBox().inflate(PERCEPTION_RADIUS),
@@ -40,9 +60,15 @@ public final class MinecraftPerception {
             float targetPitch = (float) -Math.toDegrees(Math.atan2(verticalDifference, horizontalDistance));
             double pitchDifference = Math.abs(Mth.wrapDegrees(targetPitch - self.getXRot()));
 
-            if (yawDifference > 105.0D || pitchDifference > 65.0D || !self.hasLineOfSight(entity)) {
-                continue;
-            }
+            boolean horizontalInView = yawDifference <= MAX_VIEW_YAW;
+            boolean verticalInView = pitchDifference <= MAX_VIEW_PITCH;
+            boolean lineOfSight = self.hasLineOfSight(entity);
+            boolean visible = horizontalInView && verticalInView && lineOfSight;
+            boolean playerCandidate = entity instanceof Player;
+            String rejection = !horizontalInView ? "outside_horizontal_fov"
+                    : !verticalInView ? "outside_vertical_fov"
+                    : !lineOfSight ? "line_of_sight_blocked"
+                    : "visible";
             boolean peripheral = yawDifference > 55.0D || pitchDifference > 40.0D;
 
             EntityKind kind;
@@ -64,27 +90,55 @@ public final class MinecraftPerception {
                 lookingAtSelf = observingPlayer.getLookAngle().dot(directionToSelf) > 0.86D;
             }
 
-            observations.add(new EntityObservation(
-                    entity.getUUID(),
-                    BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(),
-                    entity.getName().getString(),
-                    kind,
-                    new WorldVector(entity.getX(), entity.getY(), entity.getZ()),
-                    new WorldVector(
-                            entity.getDeltaMovement().x,
-                            entity.getDeltaMovement().y,
-                            entity.getDeltaMovement().z
-                    ),
-                    entity.distanceTo(self),
-                    true,
-                    peripheral,
-                    lookingAtSelf,
-                    level.getGameTime()
-            ));
+            if (visible) {
+                observations.add(new EntityObservation(
+                        entity.getUUID(),
+                        BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(),
+                        entity.getName().getString(),
+                        kind,
+                        new WorldVector(entity.getX(), entity.getY(), entity.getZ()),
+                        new WorldVector(
+                                entity.getDeltaMovement().x,
+                                entity.getDeltaMovement().y,
+                                entity.getDeltaMovement().z
+                        ),
+                        entity.distanceTo(self),
+                        true,
+                        peripheral,
+                        lookingAtSelf,
+                        level.getGameTime()
+                ));
+            }
+
+            if (visible || playerCandidate) {
+                if (!firstCandidate) diagnostic.append(',');
+                firstCandidate = false;
+                diagnostic.append("{\"id\":").append(GSON.toJson(entity.getUUID().toString()))
+                        .append(",\"name\":").append(GSON.toJson(entity.getName().getString()))
+                        .append(",\"type\":").append(GSON.toJson(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString()))
+                        .append(",\"kind\":").append(GSON.toJson(kind.name()))
+                        .append(",\"visible\":").append(visible)
+                        .append(",\"reason\":").append(GSON.toJson(rejection))
+                        .append(",\"distance\":").append(number(entity.distanceTo(self)))
+                        .append(",\"yawToTarget\":").append(number(targetYaw))
+                        .append(",\"yawDifference\":").append(number(yawDifference))
+                        .append(",\"pitchToTarget\":").append(number(targetPitch))
+                        .append(",\"pitchDifference\":").append(number(pitchDifference))
+                        .append(",\"horizontalInView\":").append(horizontalInView)
+                        .append(",\"verticalInView\":").append(verticalInView)
+                        .append(",\"lineOfSight\":").append(lineOfSight)
+                        .append(",\"peripheral\":").append(peripheral)
+                        .append(",\"lookingAtFriend\":").append(lookingAtSelf)
+                        .append(",\"velocity\":[")
+                        .append(number(entity.getDeltaMovement().x)).append(',')
+                        .append(number(entity.getDeltaMovement().y)).append(',')
+                        .append(number(entity.getDeltaMovement().z)).append("]}");
+            }
         }
+        diagnostic.append("]}");
 
         List<BlockObservation> blockObservations = captureVisibleBlocks(self, level);
-        return new PerceptionFrame(
+        PerceptionFrame frame = new PerceptionFrame(
                 level.getGameTime(),
                 new SelfState(
                         new WorldVector(self.getX(), self.getY(), self.getZ()),
@@ -100,6 +154,18 @@ public final class MinecraftPerception {
                 blockObservations,
                 new EnvironmentState(level.getDayTime(), level.isRaining(), level.isThundering())
         );
+        return new CaptureResult(frame, diagnostic.toString());
+    }
+
+    static boolean passesViewCone(double yawDifference, double pitchDifference, boolean lineOfSight) {
+        return lineOfSight && yawDifference <= MAX_VIEW_YAW && pitchDifference <= MAX_VIEW_PITCH;
+    }
+
+    private static String number(double value) {
+        return Double.isFinite(value) ? Double.toString(value) : "null";
+    }
+
+    public record CaptureResult(PerceptionFrame frame, String diagnosticsJson) {
     }
 
     private static List<BlockObservation> captureVisibleBlocks(

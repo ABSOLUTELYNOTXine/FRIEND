@@ -1,5 +1,6 @@
 package dev.xine.friend.brain;
 
+import com.google.gson.Gson;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -10,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class NeuralPolicy {
+    private static final Gson GSON = new Gson();
     private static final int INPUT_COUNT = 26;
     private static final int FIRST_LAYER_COUNT = 64;
     private static final int SECOND_LAYER_COUNT = 64;
@@ -21,6 +23,32 @@ public final class NeuralPolicy {
     private final float[][] associativeSynapses = new float[SECOND_LAYER_COUNT][FIRST_LAYER_COUNT];
     private final float[][] axons = new float[OUTPUT_COUNT][SECOND_LAYER_COUNT];
     private final float[] membrane = new float[FIRST_LAYER_COUNT];
+    private final float[] lastInput = new float[INPUT_COUNT];
+    private final float[] lastPreviousMembrane = new float[FIRST_LAYER_COUNT];
+    private final float[] lastFirstInputPotential = new float[FIRST_LAYER_COUNT];
+    private final float[] lastFirstRecurrentPotential = new float[FIRST_LAYER_COUNT];
+    private final float[] lastFirstCandidate = new float[FIRST_LAYER_COUNT];
+    private final float[] lastFirstGate = new float[FIRST_LAYER_COUNT];
+    private final float[] lastSecondPotential = new float[SECOND_LAYER_COUNT];
+    private final float[] lastSecondActivation = new float[SECOND_LAYER_COUNT];
+    private final float[] lastOutputPotential = new float[OUTPUT_COUNT];
+    private final float[] lastOutputActivation = new float[OUTPUT_COUNT];
+    private long lastEvaluationTick = -1L;
+
+    private static final String[] INPUT_NAMES = {
+            "hostile_proximity", "health_deficit", "player_looking_at_friend",
+            "player_near", "player_present", "player_distance_falloff", "player_peripheral",
+            "player_familiarity", "player_avoidance", "social_motivation", "curiosity_motivation",
+            "fatigue_motivation", "new_entity_observed", "passive_entity_proximity",
+            "front_block", "left_block", "right_block", "on_ground", "in_water", "night",
+            "raining", "focus_direction_x", "focus_direction_z", "focus_distance",
+            "nearby_entity_density", "competence_motivation"
+    };
+
+    private static final String[] OUTPUT_NAMES = {
+            "safety", "social", "curiosity", "gaze", "movement", "obstacle_avoidance",
+            "caution", "jump"
+    };
 
     public NeuralPolicy() {
         this.configureSensoryNeurons();
@@ -43,18 +71,27 @@ public final class NeuralPolicy {
     ) {
         float[] input = this.encode(frame, motivation, focus, newlyObserved, relationships);
         float[] previous = this.membrane.clone();
+        System.arraycopy(input, 0, this.lastInput, 0, INPUT_COUNT);
+        System.arraycopy(previous, 0, this.lastPreviousMembrane, 0, FIRST_LAYER_COUNT);
+        this.lastEvaluationTick = frame.gameTick();
 
         for (int neuron = 0; neuron < FIRST_LAYER_COUNT; neuron++) {
-            double potential = 0.0D;
+            double sensoryPotential = 0.0D;
+            double recurrentPotential = 0.0D;
             for (int signal = 0; signal < INPUT_COUNT; signal++) {
-                potential += this.dendrites[neuron][signal] * input[signal];
+                sensoryPotential += this.dendrites[neuron][signal] * input[signal];
             }
             for (int source = 0; source < FIRST_LAYER_COUNT; source++) {
-                potential += this.recurrentSynapses[neuron][source] * previous[source];
+                recurrentPotential += this.recurrentSynapses[neuron][source] * previous[source];
             }
+            double potential = sensoryPotential + recurrentPotential;
 
+            this.lastFirstInputPotential[neuron] = (float) sensoryPotential;
+            this.lastFirstRecurrentPotential[neuron] = (float) recurrentPotential;
             float candidate = (float) Math.tanh(potential);
             float gate = sigmoid(0.85F + Math.abs(candidate) * 0.35F);
+            this.lastFirstCandidate[neuron] = candidate;
+            this.lastFirstGate[neuron] = gate;
             this.membrane[neuron] = clamp(
                     previous[neuron] * (1.0F - gate) + candidate * gate,
                     -1.0F,
@@ -68,7 +105,9 @@ public final class NeuralPolicy {
             for (int source = 0; source < FIRST_LAYER_COUNT; source++) {
                 potential += this.associativeSynapses[neuron][source] * this.membrane[source];
             }
+            this.lastSecondPotential[neuron] = (float) potential;
             cognitiveLayer[neuron] = (float) Math.tanh(potential);
+            this.lastSecondActivation[neuron] = cognitiveLayer[neuron];
         }
 
         float[] output = new float[OUTPUT_COUNT];
@@ -77,7 +116,9 @@ public final class NeuralPolicy {
             for (int neuron = 0; neuron < SECOND_LAYER_COUNT; neuron++) {
                 potential += this.axons[action][neuron] * cognitiveLayer[neuron];
             }
+            this.lastOutputPotential[action] = (float) potential;
             output[action] = sigmoid((float) potential);
+            this.lastOutputActivation[action] = output[action];
         }
 
         float preferredSide = input[15] > input[16] ? 1.0F : -1.0F;
@@ -92,6 +133,115 @@ public final class NeuralPolicy {
                 output[7],
                 preferredSide
         );
+    }
+
+    public String debugTraceJson() {
+        if (this.lastEvaluationTick < 0L) {
+            return "{\"available\":false}";
+        }
+
+        StringBuilder json = new StringBuilder(48000);
+        json.append("{\"available\":true,\"tick\":").append(this.lastEvaluationTick)
+                .append(",\"topology\":{\"input\":").append(INPUT_COUNT)
+                .append(",\"hidden1\":").append(FIRST_LAYER_COUNT)
+                .append(",\"hidden2\":").append(SECOND_LAYER_COUNT)
+                .append(",\"output\":").append(OUTPUT_COUNT).append("},\"inputs\":[");
+        for (int input = 0; input < INPUT_COUNT; input++) {
+            if (input > 0) json.append(',');
+            json.append("{\"id\":").append(input).append(",\"name\":")
+                    .append(GSON.toJson(INPUT_NAMES[input]))
+                    .append(",\"value\":").append(jsonNumber(this.lastInput[input])).append('}');
+        }
+
+        json.append("],\"layer1\":[");
+        for (int neuron = 0; neuron < FIRST_LAYER_COUNT; neuron++) {
+            if (neuron > 0) json.append(',');
+            json.append("{\"id\":").append(neuron)
+                    .append(",\"sensoryPotential\":").append(jsonNumber(this.lastFirstInputPotential[neuron]))
+                    .append(",\"recurrentPotential\":").append(jsonNumber(this.lastFirstRecurrentPotential[neuron]))
+                    .append(",\"totalPotential\":").append(jsonNumber(this.lastFirstInputPotential[neuron] + this.lastFirstRecurrentPotential[neuron]))
+                    .append(",\"previousMembrane\":").append(jsonNumber(this.lastPreviousMembrane[neuron]))
+                    .append(",\"candidate\":").append(jsonNumber(this.lastFirstCandidate[neuron]))
+                    .append(",\"gate\":").append(jsonNumber(this.lastFirstGate[neuron]))
+                    .append(",\"activation\":").append(jsonNumber(this.membrane[neuron]))
+                    .append(",\"active\":").append(Math.abs(this.membrane[neuron]) > 0.05F)
+                    .append(",\"sensoryConnections\":[");
+            boolean first = true;
+            for (int input = 0; input < INPUT_COUNT; input++) {
+                float weight = this.dendrites[neuron][input];
+                if (weight == 0.0F) continue;
+                if (!first) json.append(',');
+                first = false;
+                json.append("{\"input\":").append(input).append(",\"name\":")
+                        .append(GSON.toJson(INPUT_NAMES[input]))
+                        .append(",\"value\":").append(jsonNumber(this.lastInput[input]))
+                        .append(",\"weight\":").append(jsonNumber(weight))
+                        .append(",\"contribution\":").append(jsonNumber(weight * this.lastInput[input])).append('}');
+            }
+            json.append("],\"recurrentConnections\":[");
+            first = true;
+            for (int source = 0; source < FIRST_LAYER_COUNT; source++) {
+                float weight = this.recurrentSynapses[neuron][source];
+                if (weight == 0.0F) continue;
+                if (!first) json.append(',');
+                first = false;
+                json.append("{\"sourceNeuron\":").append(source)
+                        .append(",\"previousActivation\":").append(jsonNumber(this.lastPreviousMembrane[source]))
+                        .append(",\"weight\":").append(jsonNumber(weight))
+                        .append(",\"contribution\":").append(jsonNumber(weight * this.lastPreviousMembrane[source])).append('}');
+            }
+            json.append("]}");
+        }
+
+        json.append("],\"layer2\":[");
+        for (int neuron = 0; neuron < SECOND_LAYER_COUNT; neuron++) {
+            if (neuron > 0) json.append(',');
+            json.append("{\"id\":").append(neuron)
+                    .append(",\"potential\":").append(jsonNumber(this.lastSecondPotential[neuron]))
+                    .append(",\"activation\":").append(jsonNumber(this.lastSecondActivation[neuron]))
+                    .append(",\"active\":").append(Math.abs(this.lastSecondActivation[neuron]) > 0.05F)
+                    .append(",\"incoming\":[");
+            boolean first = true;
+            for (int source = 0; source < FIRST_LAYER_COUNT; source++) {
+                float weight = this.associativeSynapses[neuron][source];
+                if (weight == 0.0F) continue;
+                if (!first) json.append(',');
+                first = false;
+                json.append("{\"sourceNeuron\":").append(source)
+                        .append(",\"sourceActivation\":").append(jsonNumber(this.membrane[source]))
+                        .append(",\"weight\":").append(jsonNumber(weight))
+                        .append(",\"contribution\":").append(jsonNumber(weight * this.membrane[source])).append('}');
+            }
+            json.append("]}");
+        }
+
+        json.append("],\"outputs\":[");
+        for (int action = 0; action < OUTPUT_COUNT; action++) {
+            if (action > 0) json.append(',');
+            json.append("{\"id\":").append(action).append(",\"name\":")
+                    .append(GSON.toJson(OUTPUT_NAMES[action]))
+                    .append(",\"potential\":").append(jsonNumber(this.lastOutputPotential[action]))
+                    .append(",\"activation\":").append(jsonNumber(this.lastOutputActivation[action]))
+                    .append(",\"incoming\":[");
+            boolean first = true;
+            for (int source = 0; source < SECOND_LAYER_COUNT; source++) {
+                float weight = this.axons[action][source];
+                if (weight == 0.0F) continue;
+                if (!first) json.append(',');
+                first = false;
+                json.append("{\"sourceNeuron\":").append(source)
+                        .append(",\"sourceActivation\":").append(jsonNumber(this.lastSecondActivation[source]))
+                        .append(",\"weight\":").append(jsonNumber(weight))
+                        .append(",\"contribution\":").append(jsonNumber(weight * this.lastSecondActivation[source])).append('}');
+            }
+            json.append("]}");
+        }
+        json.append("]}");
+        return json.toString();
+    }
+
+    private static String jsonNumber(double value) {
+        return Double.isFinite(value) ? Double.toString(value) : "null";
     }
 
     public MotorCommand modulate(MotorCommand command, NeuralDecision decision, SelfState self) {
