@@ -20,7 +20,7 @@ public final class TemporalPolicy {
     private static final int FAST_SIZE = 64;
     private static final int SLOW_SIZE = 32;
     private static final int READOUT_SIZE = FAST_SIZE + SLOW_SIZE + 1;
-    private static final int ACTION_COUNT = 23;
+    private static final int ACTION_COUNT = 30;
     private static final int MAX_ENTITIES = 7;
     private static final int MAX_BLOCKS = 4;
     private static final float FORGETTING_FACTOR = 0.9975F;
@@ -241,7 +241,7 @@ public final class TemporalPolicy {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 2);
+        tag.putInt("Version", 3);
         tag.putLong("ActionSamples", this.actionSamples);
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InterfaceSamples", this.interfaceSamples);
@@ -261,7 +261,7 @@ public final class TemporalPolicy {
     }
 
     public void loadState(CompoundTag tag) {
-        if (tag == null || tag.getInt("Version") != 2) return;
+        if (tag == null || tag.getInt("Version") != 3) return;
         read(tag.getByteArray("ActionWeights"), this.actionWeights);
         read(tag.getByteArray("ActionCovariance"), this.actionCovariance);
         read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
@@ -366,6 +366,14 @@ public final class TemporalPolicy {
             mask[11] = true;
             mask[12] = true;
             Arrays.fill(mask, 13, 23, true);
+            target[23] = binary(sample.keyPressed(HumanActionPacket.KEY_DROP));
+            target[24] = binary(sample.keyPressed(HumanActionPacket.KEY_SWAP_OFFHAND));
+            target[25] = binary(sample.keyPressed(HumanActionPacket.KEY_INVENTORY));
+            target[26] = binary(sample.keyPressed(HumanActionPacket.KEY_CHAT));
+            target[27] = binary(sample.keyPressed(HumanActionPacket.KEY_PICK_BLOCK));
+            target[28] = binary(sample.keyPressed(HumanActionPacket.KEY_PLAYER_LIST));
+            target[29] = binary(sample.keyPressed(HumanActionPacket.KEY_PERSPECTIVE));
+            Arrays.fill(mask, 23, 30, true);
         } else if (sample.screenMode() == HumanActionPacket.INVENTORY
                 || sample.screenMode() == HumanActionPacket.CONTAINER) {
             target[7] = binary(sample.screenMode() == HumanActionPacket.INVENTORY);
