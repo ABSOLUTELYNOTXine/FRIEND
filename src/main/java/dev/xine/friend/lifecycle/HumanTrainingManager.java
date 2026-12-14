@@ -31,7 +31,7 @@ import java.util.UUID;
 public final class HumanTrainingManager {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
-    private static final long MIN_PACKET_INTERVAL_TICKS = 3L;
+    private static final long MIN_PACKET_INTERVAL_TICKS = 1L;
     private static final long MAX_SESSION_BYTES = 32L * 1024L * 1024L;
 
     private static final Map<UUID, Integer> LAST_SEQUENCE = new HashMap<>();
