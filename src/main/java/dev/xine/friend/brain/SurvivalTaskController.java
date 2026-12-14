@@ -292,17 +292,27 @@ public final class SurvivalTaskController {
             ));
         }
 
-        HitResult sight = level.clip(new ClipContext(
-                actor.getEyePosition(),
-                targetCenter,
-                ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.NONE,
-                actor
-        ));
-        if (!(sight instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(target)) {
+        float targetYaw = yawTo(frame.self().position(), targetCenter.x, targetCenter.z);
+        float targetPitch = pitchTo(
+                frame.self().position(), targetCenter.x, targetCenter.y, targetCenter.z
+        );
+        float yawError = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYHeadRot()));
+        float pitchError = Math.abs(Mth.wrapDegrees(targetPitch - actor.getXRot()));
+        if (yawError > 6.0F || pitchError > 6.0F) {
+            return Optional.of(new MotorCommand(
+                    0.0F, 0.0F, false, false, false,
+                    true, targetYaw, targetPitch, null,
+                    "Turning the camera toward a visible mining target before striking",
+                    false, 0.0F
+            ));
+        }
+
+        HitResult gazeHit = traceCurrentGaze(actor, level, 5.0D);
+        if (!(gazeHit instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(target)) {
             level.destroyBlockProgress(actor.getId(), target, -1);
             this.resetMining();
             this.nextMiningScanTick = frame.gameTick() + 10L;
+            LOGGER.debug("[FRIEND_MINING] target={} result=not_under_crosshair", target);
             return Optional.empty();
         }
 
@@ -387,6 +397,7 @@ public final class SurvivalTaskController {
                 center.offset(10, 3, 10)
         )) {
             BlockPos pos = mutable.immutable();
+            if (pos.getY() < center.getY()) continue;
             BlockState state = level.getBlockState(pos);
             if (state.isAir() || state.getDestroySpeed(level, pos) < 0.0F) continue;
             String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
@@ -394,13 +405,25 @@ public final class SurvivalTaskController {
             double distanceSq = actor.distanceToSqr(Vec3.atCenterOf(pos));
             if (distanceSq > 144.0D) continue;
             if (demonstrator != null && demonstrator.distanceToSqr(Vec3.atCenterOf(pos)) < 16.0D) continue;
+
             Vec3 eye = actor.getEyePosition();
             Vec3 target = Vec3.atCenterOf(pos);
-            HitResult hit = level.clip(new ClipContext(
+            Vec3 difference = target.subtract(eye);
+            double horizontalDistance = Math.max(0.001D, difference.horizontalDistance());
+            float targetYaw = (float) Math.toDegrees(Math.atan2(-difference.x, difference.z));
+            float targetPitch = (float) -Math.toDegrees(Math.atan2(difference.y, horizontalDistance));
+            float yawDifference = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYHeadRot()));
+            float pitchDifference = Math.abs(Mth.wrapDegrees(targetPitch - actor.getXRot()));
+            if (yawDifference > 65.0F || pitchDifference > 45.0F) continue;
+
+            HitResult sight = level.clip(new ClipContext(
                     eye, target, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, actor
             ));
-            if (!(hit instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(pos)) continue;
-            double score = Math.sqrt(distanceSq) - Math.min(3.0D, skills.observedBreakCount(blockId) * 0.08D);
+            if (!(sight instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(pos)) continue;
+            double score = Math.sqrt(distanceSq)
+                    + yawDifference * 0.045D
+                    + pitchDifference * 0.025D
+                    - Math.min(2.0D, skills.observedBreakCount(blockId) * 0.04D);
             if (score < bestScore) {
                 bestScore = score;
                 best = pos;
@@ -454,6 +477,7 @@ public final class SurvivalTaskController {
         for (int slot = 0; slot < 9; slot++) {
             ItemStack stack = actor.getInventory().getItem(slot);
             if (stack.isEmpty()) continue;
+            if (state.requiresCorrectToolForDrops() && !stack.isCorrectToolForDrops(state)) continue;
             String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             if (!learnedTool.isBlank() && learnedTool.equals(itemId)) {
                 selectHotbarSlot(actor, slot);
@@ -469,7 +493,7 @@ public final class SurvivalTaskController {
             selectHotbarSlot(actor, selected);
             return true;
         }
-        return learnedTool.isBlank();
+        return selected >= 0 || (!state.requiresCorrectToolForDrops() && learnedTool.isBlank());
     }
 
     private static int findHotbarItem(ServerPlayer actor, String itemId) {
@@ -497,6 +521,25 @@ public final class SurvivalTaskController {
             }
         }
         return null;
+    }
+
+    private static HitResult traceCurrentGaze(ServerPlayer actor, ServerLevel level, double reach) {
+        double yaw = Math.toRadians(actor.getYHeadRot());
+        double pitch = Math.toRadians(actor.getXRot());
+        double horizontal = Math.cos(pitch);
+        Vec3 direction = new Vec3(
+                -Math.sin(yaw) * horizontal,
+                -Math.sin(pitch),
+                Math.cos(yaw) * horizontal
+        ).normalize();
+        Vec3 eye = actor.getEyePosition();
+        return level.clip(new ClipContext(
+                eye,
+                eye.add(direction.scale(reach)),
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                actor
+        ));
     }
 
     private static float yawTo(WorldVector self, double targetX, double targetZ) {

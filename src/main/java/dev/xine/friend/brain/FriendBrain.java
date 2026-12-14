@@ -275,8 +275,14 @@ public final class FriendBrain {
         this.humanBehaviorModel.learn(perception.frame(), demonstrator, sample);
     }
 
-    public void recordDemonstratedBlockBreak(String blockId, String toolId, long tick, int x, int y, int z) {
-        this.worldSkillMemory.recordBlockBreak(blockId, toolId, tick, x, y, z);
+    public void recordDemonstratedBlockBreak(
+            String blockId,
+            net.minecraft.world.level.block.state.BlockState state,
+            long tick,
+            net.minecraft.core.BlockPos pos,
+            ServerPlayer player
+    ) {
+        this.worldSkillMemory.recordBlockBreak(blockId, state, tick, pos, player);
     }
 
     public void recordDemonstratedBlockPlace(String blockId, String itemId, long tick, int x, int y, int z) {

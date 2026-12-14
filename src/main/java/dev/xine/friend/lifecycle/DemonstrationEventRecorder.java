@@ -22,10 +22,13 @@ public final class DemonstrationEventRecorder {
         FriendPlayer friend = trainingFriend(player);
         if (friend == null) return;
         String blockId = BuiltInRegistries.BLOCK.getKey(event.getState().getBlock()).toString();
-        String toolId = itemId(player.getMainHandItem());
         var pos = event.getPos();
         friend.getFriendBrain().recordDemonstratedBlockBreak(
-                blockId, toolId, player.serverLevel().getGameTime(), pos.getX(), pos.getY(), pos.getZ()
+                blockId,
+                event.getState(),
+                player.serverLevel().getGameTime(),
+                pos,
+                player
         );
     }
 
