@@ -37,10 +37,10 @@ public final class TrainingCommandHandler {
         AgentWorldData data = AgentWorldData.get(source.getServer());
         ServerPlayer player = source.getServer().getPlayerList().getPlayer(data.getAgentId());
         String modelStatus = player instanceof FriendPlayer friend
-                ? " trained=" + friend.getBrain().learnedDemonstrationCount()
-                + " gameplay=" + friend.getBrain().learnedGameplaySampleCount()
-                + " inventory=" + friend.getBrain().learnedInventorySampleCount()
-                + " loss=" + friend.getBrain().learnedTrainingLoss()
+                ? " trained=" + friend.getFriendBrain().learnedDemonstrationCount()
+                + " gameplay=" + friend.getFriendBrain().learnedGameplaySampleCount()
+                + " inventory=" + friend.getFriendBrain().learnedInventorySampleCount()
+                + " loss=" + friend.getFriendBrain().learnedTrainingLoss()
                 : " model=not_loaded";
         source.sendSuccess(
                 () -> Component.literal(

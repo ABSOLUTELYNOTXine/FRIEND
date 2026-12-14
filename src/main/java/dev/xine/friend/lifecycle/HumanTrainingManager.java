@@ -68,16 +68,16 @@ public final class HumanTrainingManager {
             friend.learnFromHuman(perception, sample, sender);
             worldData.recordTrainingSample();
             writeArchive(server, sender, sample, perception.diagnosticsJson(), serverTick, friend);
-            long trained = friend.getBrain().learnedDemonstrationCount();
+            long trained = friend.getFriendBrain().learnedDemonstrationCount();
             if (trained > 0L && trained % 100L == 0L) {
                 LOGGER.info(
                         "[FRIEND_LEARNING] owner={} recorded={} trained={} gameplay={} inventory={} loss={} replay=online",
                         sender.getGameProfile().getName(),
                         worldData.getRecordedTrainingSamples(),
                         trained,
-                        friend.getBrain().learnedGameplaySampleCount(),
-                        friend.getBrain().learnedInventorySampleCount(),
-                        friend.getBrain().learnedTrainingLoss()
+                        friend.getFriendBrain().learnedGameplaySampleCount(),
+                        friend.getFriendBrain().learnedInventorySampleCount(),
+                        friend.getFriendBrain().learnedTrainingLoss()
                 );
             }
         } catch (RuntimeException exception) {
@@ -107,8 +107,8 @@ public final class HumanTrainingManager {
                     sender.getGameProfile().getName(),
                     perceptionJson,
                     sample,
-                    friend.getBrain().learnedDemonstrationCount(),
-                    friend.getBrain().learnedTrainingLoss()
+                    friend.getFriendBrain().learnedDemonstrationCount(),
+                    friend.getFriendBrain().learnedTrainingLoss()
             );
             String json = GSON.toJson(record);
             archive.writer.write(json);
