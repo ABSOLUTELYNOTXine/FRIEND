@@ -454,6 +454,7 @@ public final class HumanBehaviorModel {
                 + ",\"replaySize\":" + this.replay.size()
                 + ",\"lastLoss\":" + this.lastLoss
                 + ",\"averageLoss\":" + this.averageLoss
+                + ",\"temporalPolicy\":" + this.temporalPolicy.diagnosticsJson()
                 + ",\"externalWeightsLoaded\":" + this.externalWeightsLoaded
                 + ",\"inferenceEnabled\":" + (this.externalWeightsLoaded
                     || this.gameplaySamples >= MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)

@@ -224,13 +224,22 @@ public final class MinecraftPerception {
         Vec3 eye = self.getEyePosition();
         float[][] rayOffsets = {
                 {0.0F, 0.0F},
-                {-22.0F, 0.0F},
-                {22.0F, 0.0F},
-                {-45.0F, 5.0F},
-                {45.0F, 5.0F},
-                {-68.0F, 0.0F},
-                {68.0F, 0.0F},
-                {0.0F, -18.0F}
+                {-15.0F, 0.0F},
+                {15.0F, 0.0F},
+                {-30.0F, 0.0F},
+                {30.0F, 0.0F},
+                {-45.0F, 0.0F},
+                {45.0F, 0.0F},
+                {-60.0F, 0.0F},
+                {60.0F, 0.0F},
+                {-75.0F, 0.0F},
+                {75.0F, 0.0F},
+                {0.0F, -18.0F},
+                {0.0F, 18.0F},
+                {-30.0F, -18.0F},
+                {30.0F, -18.0F},
+                {-30.0F, 18.0F},
+                {30.0F, 18.0F}
         };
         Map<Long, BlockObservation> observed = new LinkedHashMap<>();
 

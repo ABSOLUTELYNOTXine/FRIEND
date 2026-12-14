@@ -1,47 +1,35 @@
-# Neural Policy
+# Temporal policy
 
-## Purpose
+## Role
 
-The neural policy is the recurrent decision layer between perception/motivation and the symbolic planner/motor. It uses two hidden layers of 64 neurons each. The network is evaluated with fixed-size matrix operations so server-tick cost stays predictable.
+TemporalPolicy is the learned action and motor-control path. It complements the symbolic planner rather than replacing Minecraft's game rules or claiming general human-level understanding.
 
-## Topology
+## Representation
 
-| Layer | Size | Role |
-|---|---:|---|
-| Sensory input | 26 | Current observations and motivation signals |
-| Recurrent hidden layer | 64 | Sensory features and persistent short-term state |
-| Associative hidden layer | 64 | Combines temporal and contextual features |
-| Action projection | 8 | Behavioural biases |
+The input contains 368 values covering:
 
-The first hidden layer receives weighted sensory input and recurrent signals from its previous activation state. The second hidden layer combines those activations before the eight action channels are calculated.
+- player health, hunger, armour, ground/water state, velocity and camera orientation;
+- time, weather, dimension and biome context;
+- all 41 inventory slots, item counts and durability, held/cursor item and active menu size;
+- up to seven nearby visible entities and eight nearest ray-observed blocks;
+- interaction-event categories and hashed event context, including exact block coordinates in the training archive.
 
-The original 24 recurrent features are retained as the core pathways. The expanded neurons add deterministic feature combinations and connections into the associative layer. Existing worlds remain compatible: legacy `Neuron0` through `Neuron23` state is loaded into the first 24 neurons, while new neurons start neutral.
+Human input is sampled at 20 Hz. Camera yaw and pitch are represented as per-tick angular deltas, so the model receives a motion trace rather than isolated absolute angles.
 
-## Signal interpretation
+## Temporal memory and learning
 
-The sensory encoding includes:
-- hostile proximity and health deficit;
-- whether a visible player is looking at FRIEND, player distance, familiarity and avoidance;
-- social/curiosity/fatigue/competence drives;
-- newly observed entities and nearby passive entities;
-- nearest visible block-ray evidence in front/left/right sectors;
-- grounded and water states, time/weather;
-- focus direction, focus distance, and local observation density.
+The fast recurrent state has 64 units. A second 32-unit state evolves more slowly through a leaky update, retaining context over longer intervals. The readout predicts 30 action channels.
 
-The output channels represent safety, social, curiosity, gaze, movement, obstacle avoidance, caution and jump tendencies. A separate symbolic layer still owns emergency priorities, plan validity and action constraints.
+The next-state predictor is action-conditioned: its input contains both the recurrent state and the action performed at that state. It learns to predict the next observation vector. Human demonstrations train the action head and transition model. FRIEND's own consecutive observations also update the dynamics predictor.
 
-Each detailed trace records the weighted path: sensory input contributions, recurrent contributions to each first-layer unit, every second-layer incoming connection, and every output projection. It includes previous membrane state, sensory/recurrent potentials, candidate activation, gate value, and resulting activation for all 64 first-layer neurons.
+Readout parameters use recursive least squares with a forgetting factor. A bounded one-step gradient update adjusts recurrent input/recurrent weights from action prediction error. This is an online temporal model with explicit prediction error, not a transformer, not a language model, and not full backpropagation through arbitrarily long sequences.
 
-## Synapses and training status
+The current inference blend is gated by valid gameplay/transition sample counts and next-state prediction error. It does not treat a low training loss alone as proof of human-like behaviour.
 
-Weights are currently hand-authored initial priors. They are not learned, fitted, or trained on human gameplay. Increasing the number of neurons does not by itself make behaviour more human or give the agent new knowledge. The intended next step is to record representative human movement traces, train weights offline, and compare the policy against held-out traces and in-game tasks.
+## Persistence and compatibility
 
-The model's recurrent state is saved with the player's brain state. The weight topology is deterministic in code, so a save stores activations rather than duplicating every fixed matrix.
+The agent saves action and prediction readouts, covariance matrices, trainable recurrent matrices and biases, sample counters, and both hidden states in NBT. Older temporal save versions retain compatible action weights where possible; incompatible transition/context dimensions are reinitialized and must be relearned. The legacy MLP remains as a fallback for older worlds and external weight files.
 
-## Safety and authority
+## Boundaries
 
-The policy can bias a candidate action but cannot directly change coordinates, write blocks, bypass collision, or issue unchecked interactions. The server-side action layer remains authoritative.
-
-## Not a language model
-
-The network has no token vocabulary, language dataset, attention stack for text, or generative decoder. It cannot answer arbitrary questions. Natural-language conversation requires a separate language model provider and a validated bridge from text to structured Minecraft actions.
+The model does not observe every voxel in the world. It receives a bounded view-ray sample plus exact server events for recorded placements/breaks and other interactions. Container menus are represented by menu mode/slot count, cursor state and sampled clicks; the full contents of every external container slot are not yet a model input. GUI automation and natural-language generation are not fully implemented. These limits are explicit rather than hidden behind the word “everything”.

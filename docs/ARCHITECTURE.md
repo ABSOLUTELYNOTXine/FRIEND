@@ -1,29 +1,29 @@
-# Architecture
+# MOTUS architecture
 
-FRIEND is built around a server-side `ServerPlayer` body, a perception-and-memory stack, a symbolic goal planner, a recurrent neural bias layer, and a smoothed human-scale motor controller.
+MOTUS is a server-side Minecraft player agent. Its body remains a real ServerPlayer, so movement, collisions, block breaking, item use, and interactions are validated by ordinary Minecraft server mechanics.
 
-## Player body and server lifecycle
+## Perception and experience stream
 
-The body is registered in the vanilla server player list and is not a summonable mob. Its profile UUID is stable per world, while a readable random nickname is generated once and persisted. A fake serverbound connection uses an embedded channel. The channel's packet listener is explicitly ticked at the end of each server tick because it is not part of the server's regular socket connection listener.
+The human demonstration recorder samples input every client tick (20 Hz). It records forward/strafe input, jump, sneak, sprint, attack/use, yaw and pitch deltas, hotbar transitions, a snapshot of the 41 player inventory slots, durability, cursor stack, menu type and slot count, UI click button and coordinates, and a key mask for drop, offhand swap, inventory, chat, pick-block, player list, and perspective.
 
-The player's game mode and abilities are forced to survival defaults. The fake connection runs the normal player tick, but vanilla's server packet listener deliberately snaps a ServerPlayer back to its last accepted position after simulating physics because it expects a real client movement packet. FRIEND therefore applies the computed velocity once more after that snap-back, using vanilla Entity.move. This preserves the server's collision resolution, gravity and knockback while allowing the resulting position to become the starting position for the next tick. Fall checks run through the server-side damage path. The connection discards its own outbound packets after completing send callbacks, preventing an unread outgoing queue from growing indefinitely.
+Server-side observation adds nearby visible entities, self state, health, hunger, armour, velocity, dimension, biome, day time and weather. Block perception casts 17 view rays and retains the nearest visible block observations. This is a sampled view, not a complete voxel scan of the world.
 
-## Cognition
+World events are timestamped and attached to consecutive observation/action records: block placement and breaking, block clicks, crafting, smelting, item pickup/use, entity interaction, combat hits and kills, container open/close, and dimension changes. Placement records retain block ID, item ID and exact coordinates. The archive is JSONL format version 2 and preserves the next observation/action as the transition target.
 
-Perception constructs a bounded observation frame. Memory stores observed entities, blocks, and events. Attention chooses a focus, motivation tracks social/curiosity/fatigue/competence signals, and relationships persist familiarity, trust, and avoidance. The recurrent neural policy biases candidate actions; the symbolic goal selector and planner retain authority over plan selection and validation.
+## Temporal policy
 
-When no stronger safety, social, or observation goal is active, the selector schedules short exploratory walks after variable delays. The wait schedule is persisted with the brain state. Player approach/social goals are revalidated continuously: the target must remain in FRIEND's field of view and line of sight, and a player moving away without looking back causes the social engagement to expire after a short grace period.
+TemporalPolicy is the learned motor and action policy. It uses a 64-unit fast recurrent state and a 32-unit leaky slow state. Its 368 input features encode self and environment context, all player inventory slots, nearby entities, visible blocks, menu state, and recent interaction-event categories.
 
-## Appearance
+A 30-channel action head predicts movement, camera deltas, attack/use, hotbar selection, UI/key actions, and other recorded controls. The action-conditioned dynamics head receives the recurrent representation concatenated with the demonstrated or selected action and predicts the next observation vector. Online readout fitting uses recursive least squares with a forgetting factor; a bounded one-step gradient update also adjusts the recurrent input and recurrent matrices. The model learns from human demonstrations and also updates its next-state predictor from its own consecutive observations.
 
-The displayed player name is chosen from readable adjective/noun pairs and checked against online names. A skin source is selected from a small list of public profile names. The mod requests the account profile and its signed `textures` property from Mojang asynchronously, then refreshes the player info entry for connected clients. The signed property is cached in world data. If the remote profile cannot be resolved, the default Steve texture remains.
+The recurrent matrices, readout weights, covariance matrices, counters, and hidden states are persisted with the agent's saved brain. Legacy imitation weights remain loadable as a compatibility fallback. A temporal policy is used when it has enough valid gameplay demonstrations and consecutive transitions.
 
-The source list is associated with classic skin uploads from around 2016, but Mojang only provides the source account's current skin, not a historical snapshot. Exact historical texture recovery is not claimed.
+## Decision and execution
 
-## Observability
+The symbolic planner still provides candidate goals, attention, memory, emergency handling and validation. The previous unconditional survival-script override has been removed. Learned motor commands are applied through PlayerMotor; attack, block mining and item use are executed through vanilla player/game-mode methods and normal reach, tool, collision and item rules.
 
-The mod emits structured log records for spawn, skin lookup, goal/action changes, periodic movement and physics state, stalled movement, damage attempts, and connection errors. These records are intended to make the next in-game test diagnosable without enabling log spam on every server tick.
+The older fixed-weight NeuralPolicy still contributes goal/motivation bias. MOTUS is therefore a hybrid cognitive system, not a language model or a claim of machine consciousness. The learned temporal policy is a predictive action model whose behaviour must be evaluated in actual gameplay.
 
-## Current limitations
+## Observability and validation
 
-The two hidden neural layers contain 64 neurons each, but their weights remain hand-authored and untrained. Movement still lacks global pathfinding. Full survival actions, sound perception, and natural-language conversation are not implemented. CI checks compilation and unit tests, not in-game behavior.
+Diagnostics include perception, cognition, legacy neural traces and temporal-policy sample counts/losses. CI verifies Java compilation and unit tests on Windows; it does not prove human-like behaviour. Real acceptance still requires tests in unseen worlds, held-out movement sequences, survival tasks and social interactions.

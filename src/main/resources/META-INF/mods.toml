@@ -7,8 +7,6 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 authors="Xine"
-One ordinary Steve-like player presence controlled through human-scale perception, timing, and motor behaviour.
-'''
 
 [[dependencies.${mod_id}]]
 modId="forge"

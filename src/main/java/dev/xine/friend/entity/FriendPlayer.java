@@ -640,6 +640,7 @@ public final class FriendPlayer extends ServerPlayer {
             LOGGER.debug("[FRIEND_PERCEPTION_JSON] {}", this.lastPerceptionDiagnostics);
             LOGGER.debug("[FRIEND_COGNITION_JSON] {}", this.brain.cognitionDiagnosticsJson());
             LOGGER.debug("[FRIEND_NEURAL_JSON] {}", this.brain.neuralDiagnosticsJson());
+            LOGGER.debug("[FRIEND_TEMPORAL_JSON] {}", this.brain.temporalDiagnosticsJson());
         }
     }
 

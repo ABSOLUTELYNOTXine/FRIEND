@@ -127,9 +127,15 @@ public final class HumanTrainingManager {
             );
             long eventStartTick = previousTick == Long.MIN_VALUE ? serverTick - 1L : previousTick;
             List<ExperienceEvent> events = drainEvents(sender.getUUID(), eventStartTick, serverTick);
-            List<String> eventTokens = events.stream()
-                    .map(event -> event.action() + "|" + event.target() + "|" + event.item())
-                    .toList();
+            String biomeId = sender.serverLevel().getBiome(sender.blockPosition()).unwrapKey()
+                    .map(key -> key.location().toString())
+                    .orElse("unknown");
+            List<String> eventTokens = new ArrayList<>(events.size() + 1);
+            eventTokens.add("BIOME|" + biomeId + "|");
+            for (ExperienceEvent event : events) {
+                eventTokens.add(event.action() + "|" + event.target() + "|" + event.item()
+                        + "|" + event.x() + "|" + event.y() + "|" + event.z() + "|" + event.detail());
+            }
             friend.learnFromHuman(perception, sample, sender, eventTokens);
             worldData.recordTrainingSample();
 

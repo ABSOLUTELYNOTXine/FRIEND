@@ -1,4 +1,4 @@
-name: Build FRIEND
+name: Build MOTUS
 
 on:
   push:
@@ -35,6 +35,6 @@ jobs:
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
-          name: friend-jar
+          name: motus-jar
           path: build/libs/*.jar
           if-no-files-found: error

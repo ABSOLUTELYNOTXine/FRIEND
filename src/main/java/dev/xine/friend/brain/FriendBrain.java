@@ -399,6 +399,10 @@ public final class FriendBrain {
         return this.neuralPolicy.debugTraceJson();
     }
 
+    public String temporalDiagnosticsJson() {
+        return this.humanBehaviorModel.temporalDiagnosticsJson();
+    }
+
     public String cognitionDiagnosticsJson() {
         if (this.lastFrame == null) {
             return "{\"available\":false}";
