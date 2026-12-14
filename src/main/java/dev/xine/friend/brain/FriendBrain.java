@@ -7,6 +7,8 @@ import dev.xine.friend.motor.ReactionKind;
 import dev.xine.friend.motor.ReactionScheduler;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import dev.xine.friend.network.HumanActionPacket;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Optional;
 import java.util.Set;
@@ -22,6 +24,7 @@ public final class FriendBrain {
     private final MotivationSystem motivations = new MotivationSystem();
     private final RelationshipSystem relationships = new RelationshipSystem();
     private final NeuralPolicy neuralPolicy = new NeuralPolicy();
+    private final HumanBehaviorModel humanBehaviorModel;
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -43,14 +46,23 @@ public final class FriendBrain {
     private MotorCommand lastFinalCommand = MotorCommand.idle("Not evaluated");
     private boolean lastWaitingForReaction;
     private String lastPlayerReleaseReason = "none";
+    private UUID recentDamagerId;
+    private WorldVector damageEscapeTarget;
+    private long lastDamageTick = Long.MIN_VALUE;
+    private float lastDamageAmount;
 
     public FriendBrain(long seed) {
         this.goalSelector = new GoalSelector(seed);
         this.ambientGaze = new AmbientGazeSystem(seed ^ 0xA0761D6478BD642FL);
         this.reactions = new ReactionScheduler(new ReactionDelayModel(seed ^ 0x5DEECE66DL));
+        this.humanBehaviorModel = new HumanBehaviorModel(seed);
     }
 
     public BrainOutput tick(PerceptionFrame frame) {
+        return this.tick(frame, null);
+    }
+
+    public BrainOutput tick(PerceptionFrame frame, ServerPlayer actor) {
         if (this.currentPlan != null && this.currentPlan.isFinished()) {
             this.currentPlan = null;
             this.currentGoal = null;
@@ -78,6 +90,17 @@ public final class FriendBrain {
         Goal candidate = this.goalSelector.select(
                 frame, motivation, newlyObserved, this.currentGoal, this.relationships, neural
         ).orElse(null);
+
+        if (this.damageEscapeTarget != null && frame.gameTick() - this.lastDamageTick <= 60L) {
+            candidate = new Goal(
+                    GoalType.ESCAPE,
+                    null,
+                    this.damageEscapeTarget,
+                    95,
+                    this.lastDamageTick + 60L,
+                    "Backing away after taking damage"
+            );
+        }
 
         this.lastFrame = frame;
         this.lastMotivation = motivation;
@@ -121,6 +144,12 @@ public final class FriendBrain {
         this.lastPlannedCommand = execution.command();
         MotorCommand command = this.neuralPolicy.modulate(
                 execution.command(), neural, frame.self()
+        );
+        command = this.humanBehaviorModel.applyLearnedMovement(
+                command,
+                frame,
+                actor,
+                this.currentGoal != null && this.currentGoal.type() == GoalType.EXPLORE
         );
 
         if (execution.failed()) {
@@ -212,6 +241,62 @@ public final class FriendBrain {
                 command.description(),
                 command.hasMovementTarget(),
                 command.movementYaw()
+        );
+    }
+
+    public void learnFromHuman(PerceptionFrame frame, ServerPlayer demonstrator, HumanActionPacket sample) {
+        this.humanBehaviorModel.learn(frame, demonstrator, sample);
+    }
+
+    public long learnedDemonstrationCount() {
+        return this.humanBehaviorModel.trainingSamples();
+    }
+
+    public long learnedGameplaySampleCount() {
+        return this.humanBehaviorModel.gameplaySamples();
+    }
+
+    public long learnedInventorySampleCount() {
+        return this.humanBehaviorModel.inventorySamples();
+    }
+
+    public float learnedTrainingLoss() {
+        return this.humanBehaviorModel.averageLoss();
+    }
+
+    public void reportDamage(
+            UUID attackerId,
+            double attackerX,
+            double attackerY,
+            double attackerZ,
+            double selfX,
+            double selfY,
+            double selfZ,
+            float amount,
+            long gameTick
+    ) {
+        this.lastDamageTick = gameTick;
+        this.lastDamageAmount = Math.max(0.0F, amount);
+        this.recentDamagerId = attackerId;
+        if (attackerId != null) {
+            WorldVector away = new WorldVector(selfX - attackerX, 0.0D, selfZ - attackerZ).normalizeHorizontal();
+            if (away.horizontalLength() < 0.01D) {
+                away = new WorldVector(1.0D, 0.0D, 0.0D);
+            }
+            this.damageEscapeTarget = new WorldVector(selfX, selfY, selfZ).add(away.scale(7.0D));
+            this.relationships.recordInteraction(attackerId, -0.08D, 0.22D, gameTick);
+        } else {
+            this.damageEscapeTarget = null;
+        }
+        this.currentGoal = null;
+        this.currentPlan = null;
+        this.reactions.clear();
+        this.progressMonitor.reset();
+        this.memory.recordEvent(
+                gameTick,
+                "DAMAGED",
+                attackerId,
+                "Received " + amount + " damage; evaluating a response"
         );
     }
 
@@ -330,6 +415,13 @@ public final class FriendBrain {
                     .append(",\"preferredSide\":").append(this.lastNeuralDecision.preferredSide()).append('}');
         }
 
+        json.append(",\"humanLearning\":").append(this.humanBehaviorModel.diagnosticsJson());
+        json.append(",\"lastDamage\":{\"tick\":").append(this.lastDamageTick)
+                .append(",\"amount\":").append(this.lastDamageAmount)
+                .append(",\"attacker\":");
+        if (this.recentDamagerId == null) json.append("null");
+        else json.append(GSON.toJson(this.recentDamagerId.toString()));
+        json.append("}");
         json.append(",\"plannedCommand\":");
         appendCommandJson(json, this.lastPlannedCommand);
         json.append(",\"finalCommand\":");
@@ -458,7 +550,17 @@ public final class FriendBrain {
         root.put("AmbientGaze", this.ambientGaze.saveState());
         root.put("NeuralPolicy", this.neuralPolicy.saveState());
         root.put("GoalSelector", this.goalSelector.saveState());
+        root.put("HumanBehaviorModel", this.humanBehaviorModel.saveState());
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
+        root.putLong("LastDamageTick", this.lastDamageTick);
+        root.putFloat("LastDamageAmount", this.lastDamageAmount);
+        if (this.recentDamagerId != null) root.putUUID("RecentDamagerId", this.recentDamagerId);
+        if (this.damageEscapeTarget != null) {
+            root.putBoolean("HasDamageEscapeTarget", true);
+            root.putDouble("DamageEscapeX", this.damageEscapeTarget.x());
+            root.putDouble("DamageEscapeY", this.damageEscapeTarget.y());
+            root.putDouble("DamageEscapeZ", this.damageEscapeTarget.z());
+        }
 
         if (this.currentGoal != null) {
             CompoundTag goal = new CompoundTag();
@@ -509,6 +611,19 @@ public final class FriendBrain {
             this.goalSelector.loadState(root.getCompound("GoalSelector"));
         }
         this.playerEngagementLastConfirmedTick = root.getLong("PlayerEngagementLastConfirmedTick");
+        this.lastDamageTick = root.getLong("LastDamageTick");
+        this.lastDamageAmount = root.getFloat("LastDamageAmount");
+        this.recentDamagerId = root.hasUUID("RecentDamagerId") ? root.getUUID("RecentDamagerId") : null;
+        this.damageEscapeTarget = root.getBoolean("HasDamageEscapeTarget")
+                ? new WorldVector(
+                        root.getDouble("DamageEscapeX"),
+                        root.getDouble("DamageEscapeY"),
+                        root.getDouble("DamageEscapeZ")
+                )
+                : null;
+        if (root.contains("HumanBehaviorModel", Tag.TAG_COMPOUND)) {
+            this.humanBehaviorModel.loadState(root.getCompound("HumanBehaviorModel"));
+        }
 
         this.currentGoal = null;
         this.currentPlan = null;

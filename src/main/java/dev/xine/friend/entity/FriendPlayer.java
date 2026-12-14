@@ -7,6 +7,7 @@ import dev.xine.friend.brain.MinecraftPerception;
 import dev.xine.friend.lifecycle.FriendConnection;
 import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.PlayerMotor;
+import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -62,6 +63,14 @@ public final class FriendPlayer extends ServerPlayer {
 
     public InputFrame getLastInput() {
         return this.lastInput;
+    }
+
+    public FriendBrain getBrain() {
+        return this.brain;
+    }
+
+    public void learnFromHuman(MinecraftPerception.CaptureResult perception, HumanActionPacket sample, ServerPlayer demonstrator) {
+        this.brain.learnFromHuman(perception.frame(), demonstrator, sample);
     }
 
     public void applySurvivalPhysicsDefaults() {
@@ -127,6 +136,20 @@ public final class FriendPlayer extends ServerPlayer {
     public boolean hurt(DamageSource source, float amount) {
         float healthBefore = this.getHealth();
         boolean accepted = super.hurt(source, amount);
+        if (accepted && this.getHealth() < healthBefore) {
+            net.minecraft.world.entity.Entity attacker = source.getEntity();
+            this.brain.reportDamage(
+                    attacker == null ? null : attacker.getUUID(),
+                    attacker == null ? this.getX() : attacker.getX(),
+                    attacker == null ? this.getY() : attacker.getY(),
+                    attacker == null ? this.getZ() : attacker.getZ(),
+                    this.getX(),
+                    this.getY(),
+                    this.getZ(),
+                    healthBefore - this.getHealth(),
+                    this.level().getGameTime()
+            );
+        }
         LOGGER.info(
                 "[FRIEND_DAMAGE] name={} source={} amount={} accepted={} health={}->{} alive={} invulnerable={} spectator={}",
                 this.getGameProfile().getName(),
@@ -147,7 +170,7 @@ public final class FriendPlayer extends ServerPlayer {
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
             MinecraftPerception.CaptureResult perception = MinecraftPerception.captureDetailed(this, serverLevel);
             this.lastPerceptionDiagnostics = perception.diagnosticsJson();
-            BrainOutput brainOutput = this.brain.tick(perception.frame());
+            BrainOutput brainOutput = this.brain.tick(perception.frame(), this);
             InputFrame input = brainOutput.inputFrame();
             this.lastBrainOutput = brainOutput;
             this.lastInput = input;
