@@ -41,6 +41,7 @@ public final class TrainingCommandHandler {
                 + " gameplay=" + friend.getFriendBrain().learnedGameplaySampleCount()
                 + " inventory=" + friend.getFriendBrain().learnedInventorySampleCount()
                 + " loss=" + friend.getFriendBrain().learnedTrainingLoss()
+                + " worldSkills={" + friend.getFriendBrain().worldSkillSummary() + "}"
                 : " model=not_loaded";
         source.sendSuccess(
                 () -> Component.literal(

@@ -25,6 +25,7 @@ public final class FriendBrain {
     private final RelationshipSystem relationships = new RelationshipSystem();
     private final NeuralPolicy neuralPolicy = new NeuralPolicy();
     private final HumanBehaviorModel humanBehaviorModel;
+    private final WorldSkillMemory worldSkillMemory = new WorldSkillMemory();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -246,6 +247,36 @@ public final class FriendBrain {
 
     public void learnFromHuman(MinecraftPerception.CaptureResult perception, ServerPlayer demonstrator, HumanActionPacket sample) {
         this.humanBehaviorModel.learn(perception.frame(), demonstrator, sample);
+    }
+
+    public void recordDemonstratedBlockBreak(String blockId, String toolId, long tick, int x, int y, int z) {
+        this.worldSkillMemory.recordBlockBreak(blockId, toolId, tick, x, y, z);
+    }
+
+    public void recordDemonstratedBlockPlace(String blockId, String itemId, long tick, int x, int y, int z) {
+        this.worldSkillMemory.recordBlockPlace(blockId, itemId, tick, x, y, z);
+    }
+
+    public void recordDemonstratedCraft(
+            String outputId,
+            int outputCount,
+            java.util.Map<String, Integer> ingredients,
+            int gridSize,
+            long tick
+    ) {
+        this.worldSkillMemory.recordCraft(outputId, outputCount, ingredients, gridSize, tick);
+    }
+
+    public void recordDemonstratedSmelt(String outputId, int count, long tick) {
+        this.worldSkillMemory.recordSmelt(outputId, count, tick);
+    }
+
+    public void recordDemonstratedPickup(String itemId, int count, long tick, int x, int y, int z) {
+        this.worldSkillMemory.recordPickup(itemId, count, tick, x, y, z);
+    }
+
+    public String worldSkillSummary() {
+        return this.worldSkillMemory.summary();
     }
 
     public long learnedDemonstrationCount() {
@@ -551,6 +582,7 @@ public final class FriendBrain {
         root.put("NeuralPolicy", this.neuralPolicy.saveState());
         root.put("GoalSelector", this.goalSelector.saveState());
         root.put("HumanBehaviorModel", this.humanBehaviorModel.saveState());
+        root.put("WorldSkillMemory", this.worldSkillMemory.saveState());
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
         root.putFloat("LastDamageAmount", this.lastDamageAmount);
@@ -623,6 +655,9 @@ public final class FriendBrain {
                 : null;
         if (root.contains("HumanBehaviorModel", Tag.TAG_COMPOUND)) {
             this.humanBehaviorModel.loadState(root.getCompound("HumanBehaviorModel"));
+        }
+        if (root.contains("WorldSkillMemory", Tag.TAG_COMPOUND)) {
+            this.worldSkillMemory.loadState(root.getCompound("WorldSkillMemory"));
         }
 
         this.currentGoal = null;
