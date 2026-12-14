@@ -11,6 +11,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -345,12 +346,8 @@ public final class SurvivalTaskController {
 
         if (this.miningDamage >= 1.0F) {
             ItemStack tool = actor.getMainHandItem();
-            boolean destroyed = level.destroyBlock(target, true, actor);
+            boolean destroyed = actor.gameMode.destroyBlock(target);
             level.destroyBlockProgress(actor.getId(), target, -1);
-            if (destroyed && tool.isDamageableItem()) {
-                tool.hurtAndBreak(1, actor, entity ->
-                        entity.broadcastBreakEvent(InteractionHand.MAIN_HAND));
-            }
             LOGGER.info("[FRIEND_MINING] target={} block={} result={} ticks={} tool={}",
                     target,
                     blockId,
@@ -386,7 +383,7 @@ public final class SurvivalTaskController {
             WorldSkillMemory skills,
             ServerLevel level
     ) {
-        List<String> knownBlocks = skills.knownMinedBlockIds();
+        List<String> knownBlocks = skills.miningTargetsForCurrentNeeds(actor);
         if (knownBlocks.isEmpty()) return null;
         Set<String> known = Set.copyOf(knownBlocks);
         BlockPos center = actor.blockPosition();
@@ -420,10 +417,25 @@ public final class SurvivalTaskController {
                     eye, target, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, actor
             ));
             if (!(sight instanceof BlockHitResult blockHit) || !blockHit.getBlockPos().equals(pos)) continue;
+            String dimension = level.dimension().location().toString();
+            String biome = level.getBiome(pos).unwrapKey()
+                    .map(key -> key.location().toString())
+                    .orElse("unknown");
+            int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
+            boolean raining = level.isRainingAt(pos);
+            double contextMatch = skills.miningContextSimilarity(
+                    blockId,
+                    dimension,
+                    biome,
+                    pos.getY() - center.getY(),
+                    level.getDayTime(),
+                    blockLight,
+                    raining
+            );
             double score = Math.sqrt(distanceSq)
                     + yawDifference * 0.045D
                     + pitchDifference * 0.025D
-                    - Math.min(2.0D, skills.observedBreakCount(blockId) * 0.04D);
+                    - contextMatch * 1.5D;
             if (score < bestScore) {
                 bestScore = score;
                 best = pos;
@@ -493,7 +505,7 @@ public final class SurvivalTaskController {
             selectHotbarSlot(actor, selected);
             return true;
         }
-        return selected >= 0 || (!state.requiresCorrectToolForDrops() && learnedTool.isBlank());
+        return selected >= 0 || !state.requiresCorrectToolForDrops();
     }
 
     private static int findHotbarItem(ServerPlayer actor, String itemId) {

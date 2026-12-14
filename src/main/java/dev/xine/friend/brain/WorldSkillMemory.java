@@ -300,23 +300,139 @@ public final class WorldSkillMemory {
         return this.blockBreaks.getOrDefault(normalize(blockId), 0);
     }
 
-    public List<String> knownMinedBlockIds() {
-        Map<String, Integer> focusedCounts = new HashMap<>();
-        for (MiningExperience experience : this.recentMining) {
-            if (experience.crosshairTarget()) {
-                focusedCounts.merge(experience.blockId(), 1, Integer::sum);
+    public List<String> miningTargetsForCurrentNeeds(ServerPlayer actor) {
+        Map<String, Integer> missingRawItems = new HashMap<>();
+
+        List<BlueprintBlock> blueprint = this.latestBlueprint();
+        if (blueprint.size() >= 12 && blueprint.size() <= 128) {
+            Map<String, Integer> requiredBlocks = new HashMap<>();
+            for (BlueprintBlock block : blueprint) {
+                requiredBlocks.merge(this.itemForPlacedBlock(block.blockId()), 1, Integer::sum);
+            }
+            for (Map.Entry<String, Integer> entry : requiredBlocks.entrySet()) {
+                int missing = entry.getValue() - countItem(actor, entry.getKey());
+                if (missing > 0) {
+                    this.collectMissingIngredients(
+                            actor,
+                            entry.getKey(),
+                            missing,
+                            0,
+                            new java.util.HashSet<>(),
+                            missingRawItems
+                    );
+                }
             }
         }
-        if (!focusedCounts.isEmpty()) {
-            return focusedCounts.keySet().stream()
-                    .sorted(Comparator.comparingInt((String id) -> focusedCounts.getOrDefault(id, 0)).reversed())
+
+        if (missingRawItems.isEmpty()) {
+            List<Map.Entry<String, RecipeExperience>> goals = this.recipes.entrySet().stream()
+                    .filter(entry -> countItem(actor, entry.getKey())
+                            < Math.max(1, entry.getValue().outputCount()))
+                    .sorted(Comparator
+                            .comparingInt((Map.Entry<String, RecipeExperience> entry) -> countItem(actor, entry.getKey()))
+                            .thenComparing((first, second) -> Integer.compare(
+                                    this.craftedItems.getOrDefault(second.getKey(), 0),
+                                    this.craftedItems.getOrDefault(first.getKey(), 0)
+                            )))
                     .toList();
+            if (goals.isEmpty()) return List.of();
+
+            Map.Entry<String, RecipeExperience> activeGoal = goals.get(0);
+            int desiredOutput = Math.max(1, activeGoal.getValue().outputCount());
+            this.collectMissingIngredients(
+                    actor,
+                    activeGoal.getKey(),
+                    desiredOutput,
+                    0,
+                    new java.util.HashSet<>(),
+                    missingRawItems
+            );
         }
-        return this.blockBreaks.keySet().stream()
-                .sorted(Comparator.comparingInt((String id) -> this.blockBreaks.getOrDefault(id, 0)).reversed())
+
+        if (missingRawItems.isEmpty()) return List.of();
+
+        Map<String, Integer> supportedBlockCounts = new HashMap<>();
+        for (MiningExperience experience : this.recentMining) {
+            if (!experience.crosshairTarget()
+                    || experience.dropItem().isBlank()
+                    || experience.purpose().equals("UNKNOWN")
+                    || !missingRawItems.containsKey(experience.dropItem())) {
+                continue;
+            }
+            supportedBlockCounts.merge(experience.blockId(), 1, Integer::sum);
+        }
+
+        return supportedBlockCounts.keySet().stream()
+                .sorted(Comparator.comparingInt(
+                        (String id) -> supportedBlockCounts.getOrDefault(id, 0)
+                ).reversed())
                 .toList();
     }
 
+    private void collectMissingIngredients(
+            ServerPlayer actor,
+            String itemId,
+            int neededCount,
+            int depth,
+            java.util.Set<String> visited,
+            Map<String, Integer> rawNeeds
+    ) {
+        if (neededCount <= 0 || depth >= 6) return;
+        int available = countItem(actor, itemId);
+        int missing = Math.max(0, neededCount - available);
+        if (missing == 0) return;
+
+        RecipeExperience recipe = this.recipes.get(itemId);
+        if (recipe == null || !visited.add(itemId)) {
+            rawNeeds.merge(itemId, missing, Integer::sum);
+            return;
+        }
+
+        int batches = Math.max(1, (missing + recipe.outputCount() - 1) / recipe.outputCount());
+        for (Map.Entry<String, Integer> ingredient : recipe.ingredients().entrySet()) {
+            this.collectMissingIngredients(
+                    actor,
+                    ingredient.getKey(),
+                    ingredient.getValue() * batches,
+                    depth + 1,
+                    new java.util.HashSet<>(visited),
+                    rawNeeds
+            );
+        }
+    }
+
+    public double miningContextSimilarity(
+            String blockId,
+            String dimension,
+            String biome,
+            int relativeHeight,
+            long dayTime,
+            int blockLight,
+            boolean raining
+    ) {
+        double best = 0.0D;
+        boolean night = Math.floorMod(dayTime, 24000L) >= 13000L
+                && Math.floorMod(dayTime, 24000L) < 23000L;
+        for (MiningExperience experience : this.recentMining) {
+            if (!experience.blockId().equals(normalize(blockId))
+                    || !experience.crosshairTarget()
+                    || experience.purpose().equals("UNKNOWN")) {
+                continue;
+            }
+            double score = experience.purposeConfidence() * 0.15D;
+            if (experience.dimension().equals(dimension)) score += 0.35D;
+            if (experience.biome().equals(biome)) score += 0.25D;
+            int demonstratedHeight = experience.y() - (int) Math.floor(experience.playerY());
+            score += Math.max(0.0D, 0.12D - Math.abs(demonstratedHeight - relativeHeight) * 0.03D);
+            boolean demonstratedNight = Math.floorMod(experience.dayTime(), 24000L) >= 13000L
+                    && Math.floorMod(experience.dayTime(), 24000L) < 23000L;
+            if (demonstratedNight == night) score += 0.05D;
+            score += Math.max(0.0D, 0.05D - Math.abs(experience.blockLight() - blockLight) * 0.003D);
+            if (experience.raining() == raining) score += 0.03D;
+            best = Math.max(best, score);
+        }
+        return best;
+    }
     public String miningContextSummary() {
         long aimed = this.recentMining.stream().filter(MiningExperience::crosshairTarget).count();
         long linkedPurpose = this.recentMining.stream()
