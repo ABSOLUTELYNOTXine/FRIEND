@@ -6,6 +6,7 @@ import java.util.Arrays;
 
 public final class HumanActionPacket {
     public static final int INVENTORY_SLOT_COUNT = 41;
+    public static final int SAMPLE_INTERVAL_TICKS = 4;
     public static final int GAME = 0;
     public static final int INVENTORY = 1;
     public static final int CONTAINER = 2;
