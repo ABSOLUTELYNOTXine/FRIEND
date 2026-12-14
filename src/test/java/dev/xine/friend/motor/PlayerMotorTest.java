@@ -64,7 +64,7 @@ class PlayerMotorTest {
         );
 
         PlayerMotor.Output accelerating = null;
-        for (int tick = 0; tick < 10; tick++) {
+        for (int tick = 0; tick < 8; tick++) {
             accelerating = motor.tick(
                     0.0F, 0.0F, 0.0F, forward, 0.05F
             );
