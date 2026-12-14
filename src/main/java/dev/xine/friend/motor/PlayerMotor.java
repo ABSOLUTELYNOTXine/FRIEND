@@ -18,8 +18,21 @@ public final class PlayerMotor {
     private final AngularMotionController pitch = new AngularMotionController(false);
 
     private boolean initialized;
+    private boolean pendingLookTarget;
     private float targetYaw;
     private float targetPitch;
+
+    public void setLookTarget(float yaw, float pitch) {
+        this.targetYaw = AngularMotionController.wrapDegrees(yaw);
+        this.targetPitch = Mth.clamp(pitch, -90.0F, 90.0F);
+        this.pendingLookTarget = true;
+    }
+
+    public void addMouseDelta(float yawDelta, float pitchDelta) {
+        this.targetYaw = AngularMotionController.wrapDegrees(this.targetYaw + yawDelta);
+        this.targetPitch = Mth.clamp(this.targetPitch + pitchDelta, -90.0F, 90.0F);
+        this.pendingLookTarget = true;
+    }
 
     public Output tick(
             float currentHeadYaw,
@@ -32,20 +45,18 @@ public final class PlayerMotor {
             this.headYaw.reset(currentHeadYaw);
             this.bodyYaw.reset(currentBodyYaw);
             this.pitch.reset(currentPitch);
-            this.targetYaw = currentHeadYaw;
-            this.targetPitch = currentPitch;
+            if (!this.pendingLookTarget) {
+                this.targetYaw = currentHeadYaw;
+                this.targetPitch = currentPitch;
+            }
             this.initialized = true;
         }
 
         float dt = deltaSeconds > 0.0F ? deltaSeconds : TICK_SECONDS;
-        this.targetYaw = AngularMotionController.wrapDegrees(
-                this.targetYaw + input.mouseDeltaYawDegrees()
-        );
-        this.targetPitch = Mth.clamp(
-                this.targetPitch + input.mouseDeltaPitchDegrees(),
-                -90.0F,
-                90.0F
-        );
+        if (Math.abs(input.mouseDeltaYawDegrees()) > 0.0001F
+                || Math.abs(input.mouseDeltaPitchDegrees()) > 0.0001F) {
+            this.addMouseDelta(input.mouseDeltaYawDegrees(), input.mouseDeltaPitchDegrees());
+        }
 
         float newHeadYaw = this.headYaw.step(
                 this.targetYaw, dt, HEAD_MAX_SPEED, HEAD_ACCELERATION

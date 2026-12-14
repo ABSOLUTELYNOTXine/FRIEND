@@ -12,15 +12,18 @@ The agent does not teleport to goals and does not directly set a destination pos
 
 High-level decisions produce player-like input intentions. The motor turns those intentions into timed input frames. Minecraft physics resolves movement and collisions. The agent observes the result and corrects its next input.
 
-The pipeline is:
+The integrated pipeline is:
 
-1. World event or current goal.
-2. Perception and attention.
-3. Reaction scheduling and action preparation.
-4. Virtual player input frame.
-5. Player motor and ordinary entity physics.
-6. World result observation.
-7. Memory and plan update.
+1. World observation and self-state.
+2. World model and memory update.
+3. Attention selection.
+4. Motivation update.
+5. Executive goal selection.
+6. Reaction scheduling and interruption.
+7. Hierarchical plan construction.
+8. Player input intention.
+9. Human motor and ordinary entity physics.
+10. Outcome evaluation and memory update.
 
 ## Authority boundaries
 
@@ -38,7 +41,13 @@ The brain receives only observations produced by the sensory pipeline and inform
 
 ### Action authority
 
-Every action is validated on the server. The action layer checks current reach, visibility or remembered knowledge, inventory, permissions, and world state before execution.
+Every future action is validated on the server. The action layer checks current reach, visibility or remembered knowledge, inventory, permissions, and world state before execution.
+
+## Cognitive architecture
+
+The brain is separated into perception, memory, attention, motivation, executive selection, planning, execution, and outcome monitoring. The contracts and first implementation are described in COGNITIVE_SYSTEM.md.
+
+The brain may decide what it wants to do, but it cannot directly move the entity. The plan executor emits a MotorCommand, the entity converts that command into InputFrame, and the motor controls view and body rotation.
 
 ## Player identity and body
 
@@ -50,62 +59,51 @@ A real network player, fake network injection, and full selector compatibility a
 
 ## Input model
 
-InputFrame represents a sampled player control frame:
-
-- forward and strafe axes;
-- jump, sneak, sprint;
-- attack and use;
-- selected hotbar slot;
-- mouse-derived yaw and pitch deltas.
+InputFrame represents a sampled player control frame: forward and strafe axes; jump, sneak, and sprint; attack and use; selected hotbar slot; and mouse-derived yaw and pitch deltas.
 
 A key can remain held across several frames. A press edge is distinct from a held state. Actions such as jump must not be accidentally repeated every tick just because the key remains down.
 
-The current code applies forward/strafe through LivingEntity.travel, uses ordinary entity physics, and feeds camera deltas into a bounded angular controller. Interaction buttons are data only until their action controllers are implemented.
-
-## Motion and reaction are separate
-
-Camera movement is not the same as a decision to look. A gaze target may be selected at one time, a reaction may be scheduled, and the mouse trajectory may then move the view over several frames.
-
-Movement preparation and movement initiation are separate. A target being visible does not force an instant response.
-
-The reaction model uses elapsed time in milliseconds/nanoseconds. Entity motor updates run on server ticks. The action becomes available on the first server tick after its deadline, so actual execution is quantized by tick timing.
+The current brain emits movement input and a desired gaze target. PlayerMotor turns gaze targets into bounded angular movement with acceleration and braking. Movement is still applied through normal entity travel and collision.
 
 ## Persistence
 
 AgentWorldData is stored in Overworld SavedData, giving the world one registry even when the body is in another dimension.
 
-The initial scaffold records the first successful body spawn and refuses to create a second body on later joins. Full recovery after death, dimension migration, chunk tickets, and duplicate-body reconciliation remain later milestones. The current boolean record intentionally favours avoiding duplicates over silently spawning a replacement.
+The initial scaffold records the first successful body spawn and refuses to create a second body on later joins. Full recovery after death, dimension migration, chunk tickets, persistent episodic memory, and duplicate-body reconciliation remain later milestones.
 
 ## Performance
 
 - No blocking HTTP request on the server thread.
 - No full-world scans each tick.
 - No unbounded forced-chunk loading.
-- No expensive raycast over the full view range every tick; perception should be scheduled and incremental.
+- Perception uses a bounded local volume and line-of-sight filtering.
+- AI planning is lightweight and currently runs in the server tick; expensive future planning must be scheduled separately.
 - Motor state updates are small, deterministic calculations.
-- AI planning may run less frequently than the 20 Hz motor.
 
 ## Current implementation boundary
 
-Implemented in the initial scaffold:
-- Forge 1.20.1 project structure;
-- entity registration and attributes;
-- classic PlayerModel renderer using the default Steve skin;
-- one-time safe spawn attempt around the first player login;
-- world-level identity/spawn record;
-- player input frame data structure;
-- bounded angular movement controller;
-- seeded reaction-delay sampler;
-- unit tests for the motion and delay primitives.
+Implemented:
+- Forge 1.20.1 project structure and Windows CI workflow;
+- entity registration and classic Steve renderer;
+- world-level logical identity and one-time safe spawn;
+- server-side visible-entity perception;
+- entity memory and bounded episodic events;
+- attention competition and focus inertia;
+- motivation variables;
+- priority-based goal selection;
+- timed multi-step plans;
+- movement and look execution through player-like inputs;
+- progress monitoring and stalled-plan abandonment;
+- seeded reaction timing;
+- tests for cognition primitives and motor primitives.
 
-Not implemented yet:
-- tab-list entry;
-- complete perception or sound coverage;
-- memory and social behaviour;
-- full interaction/containers;
-- long-lived chunk simulation;
-- death recovery and dimension migration;
-- AI provider and planner;
-- complete client-side animation parity.
+Not implemented:
+- a true ServerPlayer or tab-list entry;
+- sound, block, light, or full field-of-view perception;
+- persistent memory across restarts;
+- obstacle-aware route planning;
+- inventory, combat, mining, crafting, eating, and placing;
+- dimension migration, death recovery, and long-distance chunk simulation;
+- complete player animation parity.
 
 Do not describe a planned item as implemented.

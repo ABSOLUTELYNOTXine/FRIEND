@@ -1,0 +1,851 @@
+package dev.xine.friend.brain;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.UUID;
+
+record WorldVector(double x, double y, double z) {
+    static final WorldVector ZERO = new WorldVector(0.0D, 0.0D, 0.0D);
+
+    WorldVector add(WorldVector other) {
+        return new WorldVector(this.x + other.x, this.y + other.y, this.z + other.z);
+    }
+
+    WorldVector subtract(WorldVector other) {
+        return new WorldVector(this.x - other.x, this.y - other.y, this.z - other.z);
+    }
+
+    WorldVector scale(double factor) {
+        return new WorldVector(this.x * factor, this.y * factor, this.z * factor);
+    }
+
+    double length() {
+        return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
+    }
+
+    double horizontalLength() {
+        return Math.sqrt(this.x * this.x + this.z * this.z);
+    }
+
+    double distanceTo(WorldVector other) {
+        return this.subtract(other).length();
+    }
+
+    double horizontalDistanceTo(WorldVector other) {
+        return this.subtract(other).horizontalLength();
+    }
+
+    WorldVector normalizeHorizontal() {
+        double length = this.horizontalLength();
+        if (length < 1.0E-8D) {
+            return ZERO;
+        }
+        return new WorldVector(this.x / length, 0.0D, this.z / length);
+    }
+}
+
+record SelfState(
+        WorldVector position,
+        float yaw,
+        float pitch,
+        float health,
+        float maximumHealth,
+        boolean onGround,
+        boolean inWater,
+        String dimension
+) {
+    SelfState {
+        position = position == null ? WorldVector.ZERO : position;
+        dimension = dimension == null ? "unknown" : dimension;
+        maximumHealth = Math.max(1.0F, maximumHealth);
+    }
+
+    float healthRatio() {
+        return Math.max(0.0F, Math.min(1.0F, this.health / this.maximumHealth));
+    }
+}
+
+enum EntityKind {
+    PLAYER,
+    HOSTILE,
+    PASSIVE,
+    OTHER
+}
+
+record EntityObservation(
+        UUID id,
+        String typeId,
+        String displayName,
+        EntityKind kind,
+        WorldVector position,
+        WorldVector velocity,
+        double distance,
+        boolean visible,
+        long observedAtTick
+) {
+    EntityObservation {
+        if (id == null) {
+            throw new IllegalArgumentException("Entity observation requires an id");
+        }
+        typeId = typeId == null ? "unknown" : typeId;
+        displayName = displayName == null ? typeId : displayName;
+        kind = kind == null ? EntityKind.OTHER : kind;
+        position = position == null ? WorldVector.ZERO : position;
+        velocity = velocity == null ? WorldVector.ZERO : velocity;
+        distance = Math.max(0.0D, distance);
+    }
+}
+
+record EnvironmentState(long dayTime, boolean raining, boolean thundering) {
+    static final EnvironmentState EMPTY = new EnvironmentState(0L, false, false);
+
+    boolean isNight() {
+        long normalized = Math.floorMod(this.dayTime, 24000L);
+        return normalized >= 13000L && normalized < 23000L;
+    }
+}
+
+record PerceptionFrame(
+        long gameTick,
+        SelfState self,
+        List<EntityObservation> entities,
+        EnvironmentState environment
+) {
+    PerceptionFrame {
+        if (self == null) {
+            throw new IllegalArgumentException("A perception frame requires self state");
+        }
+        entities = List.copyOf(entities == null ? List.of() : entities);
+        environment = environment == null ? EnvironmentState.EMPTY : environment;
+    }
+}
+
+record EntityMemory(
+        UUID id,
+        String typeId,
+        String displayName,
+        EntityKind kind,
+        WorldVector lastKnownPosition,
+        long firstSeenTick,
+        long lastSeenTick,
+        int observationCount
+) {
+    double confidenceAt(long gameTick) {
+        long age = Math.max(0L, gameTick - this.lastSeenTick);
+        return Math.max(0.0D, 1.0D - age / 24000.0D);
+    }
+
+    boolean isRecent(long gameTick, long maximumAge) {
+        return gameTick - this.lastSeenTick <= maximumAge;
+    }
+}
+
+record MemoryEvent(long tick, String kind, UUID subjectId, String detail) {
+}
+
+final class MemorySystem {
+    private static final long ENTITY_MEMORY_TTL = 24000L;
+    private static final int MAX_EPISODES = 96;
+    private final Map<UUID, EntityMemory> entities = new HashMap<>();
+    private final Deque<MemoryEvent> episodes = new ArrayDeque<>();
+
+    Set<UUID> update(PerceptionFrame frame) {
+        Set<UUID> newlyObserved = new HashSet<>();
+        for (EntityObservation observation : frame.entities()) {
+            if (!observation.visible()) {
+                continue;
+            }
+
+            EntityMemory previous = this.entities.get(observation.id());
+            if (previous == null) {
+                newlyObserved.add(observation.id());
+                this.addEpisode(new MemoryEvent(
+                        frame.gameTick(),
+                        "DISCOVERED",
+                        observation.id(),
+                        observation.displayName() + " first entered direct perception"
+                ));
+                this.entities.put(observation.id(), new EntityMemory(
+                        observation.id(),
+                        observation.typeId(),
+                        observation.displayName(),
+                        observation.kind(),
+                        observation.position(),
+                        frame.gameTick(),
+                        frame.gameTick(),
+                        1
+                ));
+                continue;
+            }
+
+            double displacement = previous.lastKnownPosition().distanceTo(observation.position());
+            if (displacement >= 4.0D && frame.gameTick() - previous.lastSeenTick() >= 5L) {
+                this.addEpisode(new MemoryEvent(
+                        frame.gameTick(),
+                        "MOVED",
+                        observation.id(),
+                        observation.displayName() + " changed position"
+                ));
+            }
+
+            this.entities.put(observation.id(), new EntityMemory(
+                    observation.id(),
+                    observation.typeId(),
+                    observation.displayName(),
+                    observation.kind(),
+                    observation.position(),
+                    previous.firstSeenTick(),
+                    frame.gameTick(),
+                    previous.observationCount() + 1
+            ));
+        }
+
+        this.entities.values().removeIf(memory ->
+                frame.gameTick() - memory.lastSeenTick() > ENTITY_MEMORY_TTL
+        );
+        return Set.copyOf(newlyObserved);
+    }
+
+    void recordEvent(long tick, String kind, UUID subjectId, String detail) {
+        this.addEpisode(new MemoryEvent(tick, kind, subjectId, detail));
+    }
+
+    Optional<EntityMemory> getEntity(UUID id) {
+        return Optional.ofNullable(this.entities.get(id));
+    }
+
+    boolean hasSeen(UUID id) {
+        return this.entities.containsKey(id);
+    }
+
+    List<EntityMemory> knownEntities(long gameTick) {
+        List<EntityMemory> result = new ArrayList<>();
+        for (EntityMemory memory : this.entities.values()) {
+            if (memory.confidenceAt(gameTick) > 0.0D) {
+                result.add(memory);
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    List<MemoryEvent> recentEpisodes() {
+        return List.copyOf(this.episodes);
+    }
+
+    private void addEpisode(MemoryEvent event) {
+        this.episodes.addLast(event);
+        while (this.episodes.size() > MAX_EPISODES) {
+            this.episodes.removeFirst();
+        }
+    }
+}
+
+final class AttentionSystem {
+    private UUID focusId;
+
+    Optional<EntityObservation> select(
+            PerceptionFrame frame,
+            Set<UUID> newlyObserved
+    ) {
+        EntityObservation best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        EntityObservation previousFocus = null;
+        double previousFocusScore = Double.NEGATIVE_INFINITY;
+
+        for (EntityObservation observation : frame.entities()) {
+            if (!observation.visible()) {
+                continue;
+            }
+
+            double score = this.score(observation, newlyObserved.contains(observation.id()));
+            if (observation.id().equals(this.focusId)) {
+                previousFocus = observation;
+                previousFocusScore = score;
+            }
+
+            if (score > bestScore) {
+                best = observation;
+                bestScore = score;
+            }
+        }
+
+        if (previousFocus != null && best != null
+                && !previousFocus.id().equals(best.id())
+                && previousFocusScore + 0.65D >= bestScore) {
+            best = previousFocus;
+        }
+
+        this.focusId = best == null ? null : best.id();
+        return Optional.ofNullable(best);
+    }
+
+    private double score(EntityObservation observation, boolean novel) {
+        double score = switch (observation.kind()) {
+            case HOSTILE -> 3.2D;
+            case PLAYER -> 2.4D;
+            case PASSIVE -> 1.25D;
+            case OTHER -> 0.7D;
+        };
+        score += 2.0D / (1.0D + observation.distance() * 0.12D);
+        if (novel) {
+            score += 1.55D;
+        }
+        if (observation.kind() == EntityKind.HOSTILE && observation.distance() < 8.0D) {
+            score += 3.0D;
+        }
+        if (observation.id().equals(this.focusId)) {
+            score += 0.55D;
+        }
+        return score;
+    }
+}
+
+record MotivationState(
+        double safety,
+        double social,
+        double curiosity,
+        double fatigue,
+        double competence
+) {
+    MotivationState {
+        safety = clamp(safety);
+        social = clamp(social);
+        curiosity = clamp(curiosity);
+        fatigue = clamp(fatigue);
+        competence = clamp(competence);
+    }
+
+    private static double clamp(double value) {
+        return Math.max(0.0D, Math.min(1.0D, value));
+    }
+}
+
+final class MotivationSystem {
+    private double social = 0.28D;
+    private double curiosity = 0.55D;
+    private double fatigue = 0.08D;
+    private double competence = 0.42D;
+    private WorldVector previousPosition;
+
+    MotivationState update(PerceptionFrame frame, Set<UUID> newlyObserved) {
+        int nearbyThreats = 0;
+        boolean nearbyPlayer = false;
+        for (EntityObservation observation : frame.entities()) {
+            if (!observation.visible()) {
+                continue;
+            }
+            if (observation.kind() == EntityKind.HOSTILE && observation.distance() < 12.0D) {
+                nearbyThreats++;
+            }
+            if (observation.kind() == EntityKind.PLAYER && observation.distance() < 14.0D) {
+                nearbyPlayer = true;
+            }
+        }
+
+        double healthDeficit = 1.0D - frame.self().healthRatio();
+        double safety = Math.max(healthDeficit * 0.85D, Math.min(1.0D, nearbyThreats * 0.42D));
+        this.social = clamp(this.social + (nearbyPlayer ? -0.018D : 0.0007D));
+        this.curiosity = clamp(this.curiosity + newlyObserved.size() * 0.12D - 0.00035D);
+
+        if (this.previousPosition != null
+                && this.previousPosition.distanceTo(frame.self().position()) > 0.025D) {
+            this.fatigue = clamp(this.fatigue + 0.0009D);
+        } else {
+            this.fatigue = clamp(this.fatigue - 0.0011D);
+        }
+        this.previousPosition = frame.self().position();
+        this.competence = clamp(this.competence + 0.00005D);
+
+        return new MotivationState(safety, this.social, this.curiosity, this.fatigue, this.competence);
+    }
+
+    private static double clamp(double value) {
+        return Math.max(0.0D, Math.min(1.0D, value));
+    }
+}
+
+enum GoalType {
+    ESCAPE,
+    APPROACH_PLAYER,
+    SOCIALIZE,
+    OBSERVE,
+    EXPLORE,
+    IDLE
+}
+
+record Goal(
+        GoalType type,
+        UUID targetEntityId,
+        WorldVector targetPosition,
+        int priority,
+        long expiresAtTick,
+        String rationale
+) {
+    Goal {
+        if (type == null) {
+            throw new IllegalArgumentException("Goal type is required");
+        }
+        rationale = rationale == null ? "" : rationale;
+    }
+
+    String key() {
+        if (this.type == GoalType.ESCAPE) {
+            return this.type.name();
+        }
+        if (this.targetEntityId != null) {
+            return this.type.name() + ":" + this.targetEntityId;
+        }
+        if (this.targetPosition != null) {
+            long x = Math.round(this.targetPosition.x());
+            long y = Math.round(this.targetPosition.y());
+            long z = Math.round(this.targetPosition.z());
+            return this.type.name() + ":" + x + ":" + y + ":" + z;
+        }
+        return this.type.name();
+    }
+
+    boolean isExpired(long gameTick) {
+        return gameTick > this.expiresAtTick;
+    }
+}
+
+final class GoalSelector {
+    private final long seed;
+
+    GoalSelector(long seed) {
+        this.seed = seed;
+    }
+
+    Optional<Goal> select(
+            PerceptionFrame frame,
+            MotivationState motivation,
+            Set<UUID> newlyObserved,
+            Goal currentGoal
+    ) {
+        SelfState self = frame.self();
+        List<EntityObservation> entities = frame.entities();
+
+        List<EntityObservation> threats = entities.stream()
+                .filter(entity -> entity.visible()
+                        && entity.kind() == EntityKind.HOSTILE
+                        && entity.distance() < 10.0D)
+                .sorted(Comparator.comparingDouble(EntityObservation::distance))
+                .toList();
+
+        if (!threats.isEmpty() || motivation.safety() > 0.72D) {
+            WorldVector away = WorldVector.ZERO;
+            for (EntityObservation threat : threats) {
+                away = away.add(self.position().subtract(threat.position()).normalizeHorizontal());
+            }
+            if (away.horizontalLength() < 0.01D) {
+                away = new WorldVector(1.0D, 0.0D, 0.0D);
+            }
+            WorldVector escapePoint = self.position().add(away.normalizeHorizontal().scale(10.0D));
+            return Optional.of(new Goal(
+                    GoalType.ESCAPE, null, escapePoint, 100, frame.gameTick() + 100L,
+                    "A nearby hostile or low health state makes distance the safest choice"
+            ));
+        }
+
+        Optional<EntityObservation> player = entities.stream()
+                .filter(entity -> entity.visible() && entity.kind() == EntityKind.PLAYER)
+                .filter(entity -> entity.distance() < 20.0D)
+                .min(Comparator.comparingDouble(EntityObservation::distance));
+
+        if (player.isPresent()) {
+            EntityObservation target = player.get();
+            GoalType type = target.distance() > 4.5D
+                    ? GoalType.APPROACH_PLAYER
+                    : GoalType.SOCIALIZE;
+            int priority = type == GoalType.APPROACH_PLAYER ? 46 : 38;
+            return Optional.of(new Goal(
+                    type, target.id(), target.position(), priority, frame.gameTick() + 160L,
+                    type == GoalType.APPROACH_PLAYER
+                            ? "A nearby player is worth approaching"
+                            : "A nearby player is available for quiet social presence"
+            ));
+        }
+
+        Optional<EntityObservation> novelEntity = entities.stream()
+                .filter(entity -> entity.visible()
+                        && entity.kind() != EntityKind.HOSTILE
+                        && newlyObserved.contains(entity.id()))
+                .filter(entity -> entity.distance() < 16.0D)
+                .min(Comparator.comparingDouble(EntityObservation::distance));
+
+        if (novelEntity.isPresent() && motivation.curiosity() > 0.25D) {
+            EntityObservation target = novelEntity.get();
+            return Optional.of(new Goal(
+                    GoalType.OBSERVE, target.id(), target.position(), 29, frame.gameTick() + 90L,
+                    "A previously unknown visible entity attracted attention"
+            ));
+        }
+
+        if (currentGoal != null
+                && currentGoal.type() == GoalType.EXPLORE
+                && !currentGoal.isExpired(frame.gameTick())) {
+            return Optional.of(currentGoal);
+        }
+
+        if (motivation.curiosity() > 0.72D && frame.gameTick() % 40L == 0L) {
+            SplittableRandom random = new SplittableRandom(this.seed ^ (frame.gameTick() / 100L));
+            double angle = random.nextDouble(0.0D, Math.PI * 2.0D);
+            double radius = random.nextDouble(7.0D, 15.0D);
+            WorldVector target = self.position().add(
+                    Math.cos(angle) * radius, 0.0D, Math.sin(angle) * radius
+            );
+            return Optional.of(new Goal(
+                    GoalType.EXPLORE, null, target, 12, frame.gameTick() + 180L,
+                    "No immediate social or safety task is present; exploring is useful"
+            ));
+        }
+
+        return Optional.of(new Goal(
+                GoalType.IDLE, null, null, 1, frame.gameTick() + 80L,
+                "No currently relevant goal is strong enough to justify movement"
+        ));
+    }
+}
+
+enum PlanStepType {
+    MOVE_TO,
+    LOOK_AT_ENTITY,
+    WAIT
+}
+
+record PlanStep(
+        PlanStepType type,
+        UUID targetEntityId,
+        WorldVector targetPosition,
+        double stopDistance,
+        int durationTicks
+) {
+    PlanStep {
+        if (type == null) {
+            throw new IllegalArgumentException("Plan step type is required");
+        }
+        stopDistance = Math.max(0.0D, stopDistance);
+        durationTicks = Math.max(1, durationTicks);
+    }
+
+    static PlanStep moveTo(WorldVector position, UUID entityId, double stopDistance) {
+        return new PlanStep(PlanStepType.MOVE_TO, entityId, position, stopDistance, 1);
+    }
+
+    static PlanStep lookAt(UUID entityId, int durationTicks) {
+        return new PlanStep(PlanStepType.LOOK_AT_ENTITY, entityId, null, 0.0D, durationTicks);
+    }
+
+    static PlanStep waitFor(int durationTicks) {
+        return new PlanStep(PlanStepType.WAIT, null, null, 0.0D, durationTicks);
+    }
+}
+
+enum PlanStatus {
+    RUNNING,
+    COMPLETE,
+    FAILED
+}
+
+final class Plan {
+    private final Goal goal;
+    private final List<PlanStep> steps;
+    private int currentStepIndex;
+    private int currentStepTicks;
+    private PlanStatus status = PlanStatus.RUNNING;
+
+    Plan(Goal goal, List<PlanStep> steps) {
+        this.goal = goal;
+        this.steps = List.copyOf(steps);
+        if (this.steps.isEmpty()) {
+            this.status = PlanStatus.COMPLETE;
+        }
+    }
+
+    Goal goal() {
+        return this.goal;
+    }
+
+    PlanStep currentStep() {
+        if (this.status != PlanStatus.RUNNING || this.currentStepIndex >= this.steps.size()) {
+            return null;
+        }
+        return this.steps.get(this.currentStepIndex);
+    }
+
+    void advance() {
+        if (this.status != PlanStatus.RUNNING) {
+            return;
+        }
+        this.currentStepIndex++;
+        this.currentStepTicks = 0;
+        if (this.currentStepIndex >= this.steps.size()) {
+            this.status = PlanStatus.COMPLETE;
+        }
+    }
+
+    int tickCurrentStep() {
+        return ++this.currentStepTicks;
+    }
+
+    void fail() {
+        this.status = PlanStatus.FAILED;
+    }
+
+    boolean isFinished() {
+        return this.status != PlanStatus.RUNNING;
+    }
+}
+
+final class Planner {
+    Plan createPlan(Goal goal) {
+        List<PlanStep> steps = new ArrayList<>();
+        switch (goal.type()) {
+            case ESCAPE -> {
+                steps.add(PlanStep.moveTo(goal.targetPosition(), null, 1.5D));
+                steps.add(PlanStep.waitFor(20));
+            }
+            case APPROACH_PLAYER -> {
+                steps.add(PlanStep.moveTo(goal.targetPosition(), goal.targetEntityId(), 3.5D));
+                steps.add(PlanStep.lookAt(goal.targetEntityId(), 28));
+                steps.add(PlanStep.waitFor(45));
+            }
+            case SOCIALIZE -> {
+                steps.add(PlanStep.lookAt(goal.targetEntityId(), 35));
+                steps.add(PlanStep.waitFor(55));
+            }
+            case OBSERVE -> {
+                steps.add(PlanStep.lookAt(goal.targetEntityId(), 25));
+                steps.add(PlanStep.waitFor(35));
+            }
+            case EXPLORE -> {
+                steps.add(PlanStep.moveTo(goal.targetPosition(), null, 1.5D));
+                steps.add(PlanStep.waitFor(30));
+            }
+            case IDLE -> steps.add(PlanStep.waitFor(40));
+        }
+        return new Plan(goal, steps);
+    }
+}
+
+record MotorCommand(
+        float forward,
+        float strafe,
+        boolean jump,
+        boolean sneak,
+        boolean sprint,
+        boolean hasLookTarget,
+        float lookYaw,
+        float lookPitch,
+        UUID focusEntityId,
+        String description
+) {
+    MotorCommand {
+        forward = clamp(forward);
+        strafe = clamp(strafe);
+        lookPitch = Math.max(-90.0F, Math.min(90.0F, lookPitch));
+        description = description == null ? "" : description;
+    }
+
+    static MotorCommand idle(String description) {
+        return new MotorCommand(0.0F, 0.0F, false, false, false,
+                false, 0.0F, 0.0F, null, description);
+    }
+
+    private static float clamp(float value) {
+        return Math.max(-1.0F, Math.min(1.0F, value));
+    }
+}
+
+record PlanExecution(MotorCommand command, boolean completed, boolean failed) {
+}
+
+final class PlanExecutor {
+    PlanExecution execute(Plan plan, PerceptionFrame frame, Optional<EntityObservation> focus) {
+        if (plan == null || plan.isFinished()) {
+            return new PlanExecution(MotorCommand.idle("No active plan"), true, false);
+        }
+
+        PlanStep step = plan.currentStep();
+        if (step == null) {
+            return new PlanExecution(MotorCommand.idle("Plan has no remaining steps"), true, false);
+        }
+
+        if (step.type() == PlanStepType.MOVE_TO) {
+            return this.executeMovement(plan, step, frame);
+        }
+
+        if (step.type() == PlanStepType.LOOK_AT_ENTITY) {
+            Optional<EntityObservation> target = this.findVisible(frame, step.targetEntityId());
+            if (target.isEmpty()) {
+                plan.advance();
+                return new PlanExecution(MotorCommand.idle("Look target is no longer visible"), plan.isFinished(), false);
+            }
+            MotorCommand command = this.lookAt(frame.self(), target.get(), "Observing " + target.get().displayName());
+            if (plan.tickCurrentStep() >= step.durationTicks()) {
+                plan.advance();
+            }
+            return new PlanExecution(command, plan.isFinished(), false);
+        }
+
+        MotorCommand command = focus
+                .map(entity -> this.lookAt(frame.self(), entity, "Waiting while attending to the surroundings"))
+                .orElseGet(() -> MotorCommand.idle("Waiting"));
+        if (plan.tickCurrentStep() >= step.durationTicks()) {
+            plan.advance();
+        }
+        return new PlanExecution(command, plan.isFinished(), false);
+    }
+
+    private PlanExecution executeMovement(Plan plan, PlanStep step, PerceptionFrame frame) {
+        WorldVector targetPosition = step.targetPosition();
+        EntityObservation targetEntity = null;
+        if (step.targetEntityId() != null) {
+            Optional<EntityObservation> target = this.findVisible(frame, step.targetEntityId());
+            if (target.isEmpty()) {
+                plan.fail();
+                return new PlanExecution(MotorCommand.idle("Movement target is no longer visible"), false, true);
+            }
+            targetEntity = target.get();
+            targetPosition = targetEntity.position();
+        }
+
+        if (targetPosition == null) {
+            plan.fail();
+            return new PlanExecution(MotorCommand.idle("Movement step has no target"), false, true);
+        }
+
+        WorldVector difference = targetPosition.subtract(frame.self().position());
+        double distance = difference.horizontalLength();
+        if (distance <= step.stopDistance()) {
+            plan.advance();
+            return new PlanExecution(MotorCommand.idle("Reached the planned stopping distance"), plan.isFinished(), false);
+        }
+
+        float desiredYaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
+        float yawError = wrapDegrees(desiredYaw - frame.self().yaw());
+        double verticalDifference = targetPosition.y() + 0.8D - frame.self().position().y() - 1.0D;
+        float desiredPitch = (float) -Math.toDegrees(Math.atan2(verticalDifference, Math.max(0.1D, distance)));
+        float forward = Math.abs(yawError) <= 58.0F ? 1.0F : 0.0F;
+        boolean sprint = plan.goal().type() == GoalType.EXPLORE
+                && distance > 13.0D
+                && Math.abs(yawError) < 15.0F;
+
+        return new PlanExecution(new MotorCommand(
+                forward, 0.0F, false, false, sprint, true, desiredYaw, desiredPitch,
+                targetEntity == null ? null : targetEntity.id(),
+                plan.goal().type() == GoalType.ESCAPE ? "Creating distance from danger" : "Moving toward a chosen point"
+        ), false, false);
+    }
+
+    private MotorCommand lookAt(SelfState self, EntityObservation target, String description) {
+        WorldVector difference = target.position().subtract(self.position());
+        double horizontal = Math.max(0.1D, difference.horizontalLength());
+        float yaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
+        float pitch = (float) -Math.toDegrees(Math.atan2(difference.y() - 0.5D, horizontal));
+        return new MotorCommand(
+                0.0F, 0.0F, false, false, false, true, yaw, pitch, target.id(), description
+        );
+    }
+
+    private Optional<EntityObservation> findVisible(PerceptionFrame frame, UUID id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return frame.entities().stream()
+                .filter(entity -> entity.visible() && entity.id().equals(id))
+                .findFirst();
+    }
+
+    private static float wrapDegrees(float degrees) {
+        float wrapped = degrees % 360.0F;
+        if (wrapped >= 180.0F) {
+            wrapped -= 360.0F;
+        }
+        if (wrapped < -180.0F) {
+            wrapped += 360.0F;
+        }
+        return wrapped;
+    }
+}
+
+final class WorkingMemory {
+    private UUID focusId;
+    private String activeGoalKey;
+    private String lastDecision;
+    private double cognitiveLoad;
+
+    void updateFocus(Optional<EntityObservation> focus) {
+        this.focusId = focus.map(EntityObservation::id).orElse(null);
+    }
+
+    void updateDecision(Goal goal, String decision, double cognitiveLoad) {
+        this.activeGoalKey = goal == null ? null : goal.key();
+        this.lastDecision = decision;
+        this.cognitiveLoad = Math.max(0.0D, Math.min(1.0D, cognitiveLoad));
+    }
+
+    Optional<UUID> focusId() {
+        return Optional.ofNullable(this.focusId);
+    }
+
+    Optional<String> activeGoalKey() {
+        return Optional.ofNullable(this.activeGoalKey);
+    }
+
+    Optional<String> lastDecision() {
+        return Optional.ofNullable(this.lastDecision);
+    }
+
+    double cognitiveLoad() {
+        return this.cognitiveLoad;
+    }
+}
+
+final class ProgressMonitor {
+    private String goalKey;
+    private double previousDistance = Double.NaN;
+    private long lastProgressTick;
+
+    boolean update(
+            long gameTick,
+            String activeGoalKey,
+            WorldVector selfPosition,
+            WorldVector targetPosition,
+            boolean tryingToMove
+    ) {
+        if (activeGoalKey == null || !activeGoalKey.equals(this.goalKey)) {
+            this.goalKey = activeGoalKey;
+            this.previousDistance = Double.NaN;
+            this.lastProgressTick = gameTick;
+        }
+
+        if (!tryingToMove || targetPosition == null) {
+            this.previousDistance = Double.NaN;
+            this.lastProgressTick = gameTick;
+            return false;
+        }
+
+        double distance = selfPosition.horizontalDistanceTo(targetPosition);
+        if (Double.isNaN(this.previousDistance) || this.previousDistance - distance > 0.12D) {
+            this.lastProgressTick = gameTick;
+        }
+        this.previousDistance = distance;
+        return gameTick - this.lastProgressTick > 80L;
+    }
+
+    void reset() {
+        this.goalKey = null;
+        this.previousDistance = Double.NaN;
+        this.lastProgressTick = 0L;
+    }
+}

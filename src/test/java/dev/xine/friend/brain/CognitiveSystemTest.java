@@ -1,0 +1,108 @@
+package dev.xine.friend.brain;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CognitiveSystemTest {
+    @Test
+    void memoryRecordsDiscoveryAndLetsConfidenceDecay() {
+        MemorySystem memory = new MemorySystem();
+        UUID id = UUID.randomUUID();
+        EntityObservation cow = entity(id, EntityKind.PASSIVE, 5.0D);
+
+        Set<UUID> newEntities = memory.update(frame(10L, List.of(cow)));
+        memory.update(frame(12100L, List.of()));
+
+        assertTrue(newEntities.contains(id));
+        assertTrue(memory.hasSeen(id));
+        assertTrue(memory.getEntity(id).orElseThrow().confidenceAt(12100L) > 0.0D);
+        assertFalse(memory.getEntity(id).orElseThrow().isRecent(12100L, 100L));
+        assertEquals("DISCOVERED", memory.recentEpisodes().get(0).kind());
+    }
+
+    @Test
+    void attentionPrioritisesCloseThreats() {
+        AttentionSystem attention = new AttentionSystem();
+        UUID cow = UUID.randomUUID();
+        UUID zombie = UUID.randomUUID();
+        PerceptionFrame frame = frame(20L, List.of(
+                entity(cow, EntityKind.PASSIVE, 12.0D),
+                entity(zombie, EntityKind.HOSTILE, 4.0D)
+        ));
+
+        assertEquals(zombie, attention.select(frame, Set.of()).orElseThrow().id());
+    }
+
+    @Test
+    void hostileCreatesEmergencyEscapeGoal() {
+        GoalSelector selector = new GoalSelector(41L);
+        UUID zombie = UUID.randomUUID();
+        Goal goal = selector.select(
+                frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D))),
+                new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D),
+                Set.of(),
+                null
+        ).orElseThrow();
+
+        assertEquals(GoalType.ESCAPE, goal.type());
+        assertEquals(100, goal.priority());
+    }
+
+    @Test
+    void planExecutorProducesForwardInputWhenTargetIsStraightAhead() {
+        Goal goal = new Goal(
+                GoalType.EXPLORE, null, new WorldVector(0.0D, 0.0D, 12.0D),
+                10, 200L, "test"
+        );
+        Plan plan = new Planner().createPlan(goal);
+        PlanExecution result = new PlanExecutor().execute(
+                plan,
+                frame(1L, List.of()),
+                java.util.Optional.empty()
+        );
+
+        assertEquals(1.0F, result.command().forward());
+        assertTrue(result.command().hasLookTarget());
+    }
+
+    @Test
+    void brainEventuallyActivatesApproachGoalForVisiblePlayer() {
+        FriendBrain brain = new FriendBrain(93L);
+        UUID playerId = UUID.randomUUID();
+
+        for (long tick = 1L; tick <= 60L; tick++) {
+            EntityObservation player = new EntityObservation(
+                    playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
+                    new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
+                    8.0D, true, tick
+            );
+            brain.tick(frame(tick, List.of(player)));
+        }
+
+        assertEquals("APPROACH_PLAYER", brain.currentGoalName().orElseThrow());
+    }
+
+    private static PerceptionFrame frame(long tick, List<EntityObservation> entities) {
+        return new PerceptionFrame(
+                tick,
+                new SelfState(WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld"),
+                entities,
+                EnvironmentState.EMPTY
+        );
+    }
+
+    private static EntityObservation entity(UUID id, EntityKind kind, double distance) {
+        return new EntityObservation(
+                id, "test:entity", kind.name(), kind,
+                new WorldVector(0.0D, 0.0D, distance), WorldVector.ZERO,
+                distance, true, 20L
+        );
+    }
+}

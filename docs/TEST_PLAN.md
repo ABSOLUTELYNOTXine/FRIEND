@@ -1,87 +1,36 @@
 # Test Plan
 
-## Build and packaging
+## Automated cognitive tests
 
-- Gradle resolves Forge 1.20.1 / 47.4.28 on Java 17.
-- Main source compiles.
-- Unit tests pass.
-- Packaged jar contains mods.toml, language resources, and registered classes.
-- Dedicated server starts without loading client-only classes.
+- A first direct observation creates entity memory and a discovery episode.
+- An entity not currently visible remains remembered with declining confidence.
+- Attention prefers a nearby hostile over a distant passive entity.
+- Attention inertia prevents equal-salience targets from causing rapid focus oscillation.
+- A nearby hostile creates an emergency ESCAPE goal.
+- A visible player can create an APPROACH_PLAYER or SOCIALIZE goal.
+- A plan executor emits movement input when the target is aligned.
+- A brain with a visible player eventually activates an approach plan after its reaction delay.
+- A stalled movement plan is abandoned and recorded.
 
-## Spawn and identity
+## Automated motor tests
 
-1. Create a new world and join.
-2. Verify exactly one agent appears at a safe position roughly 30 blocks away.
-3. Leave and rejoin.
-4. Verify no second agent appears.
-5. Join with a second player while the first agent exists.
-6. Verify no second logical agent is created.
-7. Save, stop, and reload the world.
-8. Verify the world identity record persists.
+- Angular wrap across -180/180 follows the shortest path.
+- The motor accelerates and brakes instead of snapping.
+- Mouse deltas are one-shot inputs.
+- Held movement buttons remain held until changed.
+- Jump is edge-triggered.
 
-Current limitation: death recovery and missing-body reconciliation are not implemented in the scaffold. The persistent initialized flag prevents accidental duplicate spawns but does not yet restore a dead body.
+## In-game validation
 
-## Appearance
+1. Spawn the agent in a flat, safe area and verify it looks and moves like an ordinary player model.
+2. Stand nearby and check that it approaches without colliding into the player.
+3. Move behind an obstruction and verify the agent loses direct perception rather than tracking through the wall.
+4. Introduce a hostile at a safe test distance and verify it prioritises creating distance.
+5. Introduce a passive entity and verify that attention is stable rather than jittering.
+6. Observe the agent for several minutes. It should not twitch, rotate randomly, or switch goals every tick.
+7. Place an obstacle in its movement direction. The current prototype should eventually abandon the stalled plan; full obstacle recovery is a later milestone.
+8. Restart the world and document the current memory-reset limitation.
 
-- Verify classic Steve proportions.
-- Verify the default Steve skin, not a random creature texture.
-- Verify shadow and scale.
-- Verify ordinary name rendering rules.
-- Verify the entity does not appear as an egg-spawned pet.
+## Verification levels
 
-## Motor unit tests
-
-- Shortest-angle turn across -180/180.
-- Maximum angular speed remains bounded.
-- Angular acceleration remains bounded.
-- Motion brakes before target and settles without oscillation.
-- Pitch does not wrap through the vertical axis.
-- Reaction sampler is bounded, seeded, and responds to attention/workload.
-
-## Motor in-game tests
-
-- Rotate view by a small amount, medium amount, and near 180 degrees.
-- Turn view while holding forward.
-- Walk while looking sideways.
-- Walk backward while looking forward.
-- Strafe without forcing the view to rotate.
-- Stop at an obstacle and ensure the walk animation does not imply movement.
-- Release forward and verify normal game friction settles movement.
-- Press jump once and verify it is not repeated every server tick.
-- Hold sneak/sprint and verify the expected movement mode.
-
-## Human timing tests
-
-Record real input traces and compare:
-- time from visible cue to first look input;
-- time from sound cue to first look input;
-- time from decision to movement initiation;
-- time and shape of mouse movement;
-- correction latency during an ongoing movement;
-- time from key release to physical stop.
-
-Do not optimise for a single mean. Compare distributions and context groups.
-
-## Perception and knowledge tests
-
-- Invisible entities are not available to decision-making.
-- Occluded blocks are not reported as seen.
-- A lost target becomes remembered at its last known position, not tracked at its live position.
-- Hearing direction contains uncertainty.
-- A sound source is not identified unless the sensory evidence supports it.
-- Unknown terrain is not exposed to the planner.
-
-## Long-session tests
-
-- Multiple save/reload cycles.
-- Low server TPS.
-- Chunk boundary crossings.
-- Dimension transitions.
-- Client disconnect/reconnect.
-- Optional AI unavailable.
-- Memory and sensor queue remain bounded.
-- No persistent chunk ticket leaks.
-
-## Visual evaluation
-
-Use recordings of real players performing matched tasks. Review clips without a label indicating which one is the agent. The aim is to identify visible mechanical differences, not to claim perfect indistinguishability from one successful scene.
+Compilation proves only that the code is syntactically and structurally valid. Unit tests validate deterministic policy pieces. The final standard is repeated in-game observation across terrain, weather, time, and multiplayer situations.

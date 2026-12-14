@@ -1,47 +1,48 @@
 # FRIEND
 
-**Working title:** Silent Player  
-**Platform:** Minecraft 1.20.1 / Forge 47.4.28 / Java 17  
-**Status:** Initial project scaffold
+FRIEND is a Forge 1.20.1 / Java 17 project for a single ordinary Minecraft player presence. The initial presentation is the classic Steve model, default Steve skin, and a normal player-style name.
 
-FRIEND is a Minecraft mod project for one autonomous, human-controlled-in-spirit player presence. The first visible body is the ordinary classic Steve model with a normal player-style name. It is not a creature, pet, custom humanoid species, or chat companion.
+The goal is not to create a creature or a theatrical NPC. It is to build a deeply layered autonomous player whose decisions are expressed through ordinary player-like control, timing, movement, and interaction.
 
-The defining requirement is not unusual animation. It is ordinary player behaviour performed convincingly: natural camera movement, head/body orientation, movement, stopping, aiming, interactions, and human-scale delays before actions.
+## Current system
 
-## Non-negotiable direction
+The project now contains the first integrated cognitive loop:
 
-- One logical agent per world.
-- Spawn once near the first real player, approximately 30 blocks away, at a safe position.
-- Ordinary Steve appearance and an ordinary player-style name.
-- No spawn egg or public summon as the product identity.
-- No chat or voice output by default.
-- The agent must not react instantaneously to every stimulus.
-- Reaction delay, attention, movement preparation, motor execution, and animation are separate concerns.
-- Human-like motion is the core technology, not cosmetic random movement.
-- No teleporting to destinations, no wall knowledge, no perfect rail movement, and no creative-flight shortcuts.
-- The local body and safety systems must continue operating if an optional AI provider is unavailable.
+1. Server-side perception of visible entities and the agent's own condition.
+2. Entity memory with first-seen, last-seen, movement episodes, and confidence decay.
+3. Attention selection with threat weighting, novelty weighting, and focus inertia.
+4. Motivation values for safety, social contact, curiosity, fatigue, and competence.
+5. Goal selection with emergency preemption and priority handling.
+6. A small hierarchical planner that breaks goals into timed steps.
+7. A plan executor that outputs control intentions, not teleport destinations.
+8. A progress monitor that abandons a movement plan when it is stuck.
+9. A human motor that turns gaze targets into bounded head, body, and pitch motion.
+10. Seeded reaction delays between ordinary decisions.
 
-## Repository map
+The first integrated behaviours are cautious distance-making around nearby hostiles, approaching a visible player, quiet social presence, observing a newly noticed passive entity, and occasional exploration when no stronger goal exists.
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Human motor specification](docs/HUMAN_MOTOR.md)
-- [Reaction and timing model](docs/REACTION_MODEL.md)
-- [Implementation roadmap](docs/ROADMAP.md)
-- [Test plan](docs/TEST_PLAN.md)
-- [Decision log](docs/DECISIONS.md)
+## Important boundaries
 
-## Current implementation
+This is an evolving prototype, not a finished or human-indistinguishable player. The entity is still a custom mob rendered with the vanilla player model, not a true ServerPlayer. Inventory, mining, placing, crafting, eating, combat, sound perception, full route navigation, chunk lifecycle, and persistent episodic memory are not complete.
 
-The repository starts from an empty project. The first implementation milestone is a Forge project scaffold with a registered Steve-like entity, safe first-join spawn, world-level identity record, player model renderer, and a testable motion-control core.
-
-Features described in the documents are design requirements unless explicitly marked as implemented. A successful build is not proof of in-game behavioural quality.
+The sensory layer currently records visible entities only. It does not know what is behind walls and does not infer hidden inventories or unseen terrain. Movement uses ordinary Minecraft entity physics, but the current planner has no full obstacle-aware route solver yet.
 
 ## Build
 
-Requires JDK 17 and Gradle 8.1.1. Import the repository as a Gradle project in IntelliJ IDEA, or run:
+Requires JDK 17 and Gradle 8.1.1.
 
 ```powershell
 gradle --no-daemon build
 ```
 
-The GitHub Actions workflow builds on Windows Server 2022 with Java 17.
+GitHub Actions uses Windows Server 2022, Temurin 17, and Gradle 8.1.1.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Cognitive system](docs/COGNITIVE_SYSTEM.md)
+- [Human motor](docs/HUMAN_MOTOR.md)
+- [Reaction model](docs/REACTION_MODEL.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Test plan](docs/TEST_PLAN.md)
+- [Decisions](docs/DECISIONS.md)

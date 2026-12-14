@@ -2,87 +2,71 @@
 
 The roadmap is organised around one integrated product. Milestones are internal validation gates, not separate reduced public products.
 
-## M0 — Project and presence shell
+## M0 — Presence shell
 
 - Forge 1.20.1 / Java 17 build.
-- Register one custom entity.
-- Render ordinary classic Steve with default skin.
-- Use an ordinary display name.
-- Attempt one safe spawn about 30 blocks from the first joining player.
-- Persist one logical world identity and refuse duplicate login spawns.
-- Add a basic human motor core and automated unit tests.
+- Register one custom entity and render classic Steve.
+- Persist one logical world identity.
+- Spawn once near the first player.
+- Establish a player-like movement motor.
 
-Current status: scaffold committed; build verification pending.
+Status: scaffold exists. Initial compile errors were found in the first CI run and are being corrected.
 
-## M0.5 — Human motor validation
+## M1 — Integrated cognitive loop
 
-- Verify view yaw/pitch control.
-- Verify independent body yaw and camera direction.
-- Verify bounded angular acceleration and braking.
-- Apply forward/strafe input through ordinary collision and movement physics.
-- Verify jump press edges, sneak, and sprint.
-- Compare movement traces against a real player.
-- Confirm body/head interpolation on a remote client.
+- Bounded server-side perception of visible entities.
+- Entity memory, discovery episodes, and confidence decay.
+- Attention scoring with threat, novelty, distance, and focus inertia.
+- Slow motivations for safety, social presence, curiosity, fatigue, and competence.
+- Goal catalogue and priority preemption.
+- Multi-step plans for escape, approaching players, observing, social presence, exploration, and idle.
+- Ordinary movement and gaze input from the plan executor.
+- Stalled-plan detection and reaction delays.
 
-Exit condition: ordinary movement and view changes no longer look like a pathfinding mob.
+Status: first integrated implementation committed for CI verification. Behavioural validation in a real world remains required.
 
-## M1 — Complete perception
+## M2 — Sensory and world model expansion
 
-- Human-constrained FOV and occlusion.
-- Visible entities and observed block changes.
-- Full server-side hearing adapter catalogue.
-- Known-world model with UNKNOWN / KNOWN / REMEMBERED data.
-- No hidden inventory or wall knowledge.
+- Sound event catalogue with direction, distance, and uncertainty.
+- Block, terrain, light, weather, and visibility observations.
+- UNKNOWN / VISIBLE / REMEMBERED / INFERRED world knowledge.
+- Persistent memory and event consolidation.
+- Relationship history and recognition.
 
-Exit condition: every decision is based on a recorded observation or the agent's own state.
+## M3 — Complete player actions
 
-## M2 — Player action system
-
-- Hotbar and inventory.
-- Item use and eating.
+- Hotbar and inventory state.
+- Item use, eating, dropping, and pickup.
 - Block breaking and placing.
-- Picking up and dropping items.
-- Containers and crafting through server-side action controllers.
-- Interaction validation and result feedback.
+- Containers, crafting, and equipment.
+- Server-side action validation and feedback.
+- Failure recovery and resource accounting.
 
-Exit condition: actions cause real world changes and can fail naturally.
+## M4 — Navigation and task planning
 
-## M3 — Independent behaviour and relationships
+- Collision-aware local navigation.
+- Waypoint generation from observed terrain.
+- Jump, swim, climb, bridge, and obstacle recovery policies.
+- Hierarchical tasks with prerequisites, deadlines, and interruption points.
+- Expected outcomes and plan repair.
+- Long-term exploration and return-to-safety behaviour.
 
-- Goal prioritisation.
-- Working and episodic memory.
-- Friend / neutral / enemy relationship settings.
-- Body-language responses using ordinary player controls.
-- Quarrels and item provenance.
-- Camp building and independent activities.
+## M5 — Social and independent behaviour
 
-Exit condition: the agent can continue its own activities without being a simple follower.
+- Relationship states and persistent recognition.
+- Context-sensitive body language and ordinary player actions.
+- Shared tasks, helping, trading, and cooperation.
+- Independent work and changing priorities.
+- No default chat or voice theatrics.
 
-## M4 — Persistence and lifecycle
+## M6 — Lifecycle and model integration
 
-- Body UUID distinct from logical AgentId.
 - Death and delayed body restoration.
-- Dimension changes.
-- Chunk simulation ticket ownership and release.
-- Duplicate-body reconciliation.
-- Memory and inventory persistence.
-
-Exit condition: one continuous logical personality survives ordinary world lifecycle events.
-
-## M5 — AI pilot
-
-- Provider interface.
-- Local and optional remote providers.
-- Structured intents only.
-- Strict intent validation.
-- Timeouts, stale-result rejection, and local fallback.
-- No blocking calls on the server thread.
-
-Exit condition: model failure does not freeze or immobilise the agent.
-
-## M6+ — Behaviour expansion
-
-Expand the policy corpus, planning depth, memory, object interactions, and long-term autonomous activity without weakening the motor and perception constraints.
+- Dimension changes and duplicate-body reconciliation.
+- Persistent memories and inventory.
+- Local AI provider and optional remote provider.
+- Structured intents only, timeouts, stale-result rejection, and local fallback.
+- No blocking model requests on the server thread.
 
 ## Build discipline
 

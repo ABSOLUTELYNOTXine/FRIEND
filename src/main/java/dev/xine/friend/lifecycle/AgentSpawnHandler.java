@@ -51,7 +51,7 @@ public final class AgentSpawnHandler {
 
         double dx = player.getX() - (position.getX() + 0.5D);
         double dz = player.getZ() - (position.getZ() + 0.5D);
-        float yaw = Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG;
+        float yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
 
         agent.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
         agent.setYHeadRot(yaw);
