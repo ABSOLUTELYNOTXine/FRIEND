@@ -79,6 +79,42 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void inventorySamplesNeverTrainMovementOutputs() {
+        boolean[] game = HumanBehaviorModel.outputMaskForScreenMode(
+                dev.xine.friend.network.HumanActionPacket.GAME
+        );
+        boolean[] inventory = HumanBehaviorModel.outputMaskForScreenMode(
+                dev.xine.friend.network.HumanActionPacket.INVENTORY
+        );
+        boolean[] container = HumanBehaviorModel.outputMaskForScreenMode(
+                dev.xine.friend.network.HumanActionPacket.CONTAINER
+        );
+        boolean[] chat = HumanBehaviorModel.outputMaskForScreenMode(
+                dev.xine.friend.network.HumanActionPacket.CHAT
+        );
+
+        assertTrue(game[0]);
+        assertTrue(game[5]);
+        assertFalse(game[7]);
+        for (int i = 0; i <= 6; i++) {
+            assertFalse(inventory[i]);
+            assertFalse(container[i]);
+            assertFalse(chat[i]);
+        }
+        for (int i = 7; i <= 10; i++) {
+            assertTrue(inventory[i]);
+            assertTrue(container[i]);
+            assertFalse(chat[i]);
+        }
+    }
+
+    @Test
+    void learnedBehaviourNetworkUsesTwoSixtyFourNeuronLayers() {
+        assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[0]);
+        assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[1]);
+    }
+
+    @Test
     void memoryRecordsDiscoveryAndLetsConfidenceDecay() {
         MemorySystem memory = new MemorySystem();
         UUID id = UUID.randomUUID();

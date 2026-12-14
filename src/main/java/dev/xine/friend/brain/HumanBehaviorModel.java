@@ -64,7 +64,7 @@ public final class HumanBehaviorModel {
     public void learn(PerceptionFrame frame, ServerPlayer demonstrator, HumanActionPacket sample) {
         float[] input = encode(frame, demonstrator, sample);
         float[] target = new float[OUTPUT_COUNT];
-        boolean[] mask = new boolean[OUTPUT_COUNT];
+        boolean[] mask = outputMaskForScreenMode(sample.screenMode());
         int screenMode = sample.screenMode();
 
         if (screenMode == HumanActionPacket.GAME) {
@@ -77,9 +77,6 @@ public final class HumanBehaviorModel {
             target[6] = binary(sample.use());
             target[11] = clamp(sample.yawDelta() / 90.0F, -1.0F, 1.0F);
             target[12] = clamp(sample.pitchDelta() / 45.0F, -1.0F, 1.0F);
-            for (int i = 0; i <= 6; i++) mask[i] = true;
-            mask[11] = true;
-            mask[12] = true;
             this.gameplaySamples++;
         } else if (screenMode == HumanActionPacket.INVENTORY
                 || screenMode == HumanActionPacket.CONTAINER) {
@@ -87,7 +84,6 @@ public final class HumanBehaviorModel {
             target[8] = binary(screenMode == HumanActionPacket.CONTAINER);
             target[9] = binary(sample.mouseButton() == 0);
             target[10] = binary(sample.mouseButton() == 1);
-            for (int i = 7; i <= 10; i++) mask[i] = true;
             this.inventorySamples++;
         } else {
             return;
@@ -106,6 +102,19 @@ public final class HumanBehaviorModel {
         this.averageLoss = this.trainingSamples == 1L
                 ? currentLoss
                 : this.averageLoss * 0.995F + currentLoss * 0.005F;
+    }
+
+    static boolean[] outputMaskForScreenMode(int screenMode) {
+        boolean[] mask = new boolean[OUTPUT_COUNT];
+        if (screenMode == HumanActionPacket.GAME) {
+            for (int i = 0; i <= 6; i++) mask[i] = true;
+            mask[11] = true;
+            mask[12] = true;
+        } else if (screenMode == HumanActionPacket.INVENTORY
+                || screenMode == HumanActionPacket.CONTAINER) {
+            for (int i = 7; i <= 10; i++) mask[i] = true;
+        }
+        return mask;
     }
 
     public float[] predict(PerceptionFrame frame, ServerPlayer actor) {
