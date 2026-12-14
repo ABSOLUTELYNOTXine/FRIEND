@@ -90,7 +90,7 @@ public final class WorldSkillMemory {
                 String item = normalize(id);
                 if (!item.isEmpty() && count != null && count > 0) normalized.merge(item, count, Integer::sum);
             });
-            if (!normalized.isEmpty() && this.recipes.size() < MAX_RECIPES || this.recipes.containsKey(output)) {
+            if (!normalized.isEmpty() && (this.recipes.size() < MAX_RECIPES || this.recipes.containsKey(output))) {
                 this.recipes.put(output, new RecipeExperience(
                         Math.max(1, Math.min(64, outputCount)),
                         Math.max(1, Math.min(9, gridSize)),
