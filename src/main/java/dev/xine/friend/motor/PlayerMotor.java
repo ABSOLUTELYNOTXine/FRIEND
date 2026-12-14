@@ -11,7 +11,6 @@ public final class PlayerMotor {
     private static final float BODY_ACCELERATION = 650.0F;
     private static final float PITCH_MAX_SPEED = 300.0F;
     private static final float PITCH_ACCELERATION = 1500.0F;
-    private static final float BODY_FOLLOW_THRESHOLD = 52.0F;
 
     private final AngularMotionController headYaw = new AngularMotionController(true);
     private final AngularMotionController bodyYaw = new AngularMotionController(true);
@@ -77,10 +76,6 @@ public final class PlayerMotor {
         float bodyTarget = this.bodyYaw.getPosition();
         if (this.pendingMovementTarget) {
             bodyTarget = this.movementTargetYaw;
-        } else if (Math.abs(AngularMotionController.wrapDegrees(
-                newHeadYaw - bodyTarget)) > BODY_FOLLOW_THRESHOLD
-                && Math.abs(this.forwardInput) > 0.05F) {
-            bodyTarget = newHeadYaw;
         }
 
         float newBodyYaw = this.bodyYaw.step(
