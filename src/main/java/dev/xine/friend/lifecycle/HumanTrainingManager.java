@@ -125,7 +125,12 @@ public final class HumanTrainingManager {
                     sender,
                     sender.serverLevel()
             );
-            friend.learnFromHuman(perception, sample, sender);
+            long eventStartTick = previousTick == Long.MIN_VALUE ? serverTick - 1L : previousTick;
+            List<ExperienceEvent> events = drainEvents(sender.getUUID(), eventStartTick, serverTick);
+            List<String> eventTokens = events.stream()
+                    .map(event -> event.action() + "|" + event.target() + "|" + event.item())
+                    .toList();
+            friend.learnFromHuman(perception, sample, sender, eventTokens);
             worldData.recordTrainingSample();
 
             String trainingExample = sample.screenMode() == HumanActionPacket.GAME
@@ -140,6 +145,7 @@ public final class HumanTrainingManager {
                     sender.serverLevel().dimension().location().toString(),
                     perception.diagnosticsJson(),
                     sample,
+                    events,
                     trainingExample,
                     friend.getFriendBrain().learnedDemonstrationCount(),
                     friend.getFriendBrain().learnedTrainingLoss()
@@ -191,7 +197,7 @@ public final class HumanTrainingManager {
                 serverTickDelta,
                 clientTickDelta,
                 continuous,
-                drainEvents(ownerId, previous.serverTick(), current.serverTick()),
+                current.events(),
                 previous.trainingExample(),
                 previous.trainedSamples(),
                 previous.trainingLoss()
@@ -209,6 +215,8 @@ public final class HumanTrainingManager {
         PendingExperience pending = PENDING_EXPERIENCES.remove(ownerId);
         if (pending == null || server == null) return;
 
+        List<ExperienceEvent> finalEvents = new ArrayList<>(pending.events());
+        finalEvents.addAll(drainEvents(ownerId, pending.serverTick(), Long.MAX_VALUE));
         TrainingArchiveRecord record = new TrainingArchiveRecord(
                 2,
                 pending.serverTick(),
@@ -220,7 +228,7 @@ public final class HumanTrainingManager {
                 0L,
                 0L,
                 false,
-                drainEvents(ownerId, pending.serverTick(), Long.MAX_VALUE),
+                List.copyOf(finalEvents),
                 pending.trainingExample(),
                 pending.trainedSamples(),
                 pending.trainingLoss()
@@ -318,6 +326,7 @@ public final class HumanTrainingManager {
             String dimension,
             String perception,
             HumanActionPacket action,
+            List<ExperienceEvent> events,
             String trainingExample,
             long trainedSamples,
             float trainingLoss
