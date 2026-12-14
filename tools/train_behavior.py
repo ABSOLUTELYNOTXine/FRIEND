@@ -22,7 +22,7 @@ except ImportError as exc:
     ) from exc
 
 
-INPUT_COUNT = 106
+INPUT_COUNT = 88
 HIDDEN_1 = 64
 HIDDEN_2 = 64
 OUTPUT_COUNT = 23
@@ -136,8 +136,12 @@ def make_loader(samples, batch_size: int, shuffle: bool):
 
 
 def masked_loss(prediction: torch.Tensor, target: torch.Tensor, mask: torch.Tensor):
-    squared_error = (prediction - target).square() * mask
-    return squared_error.sum() / mask.sum().clamp_min(1.0)
+    weights = torch.ones_like(mask)
+    positive_hotbar_choice = target[:, 13:22] > 0.0
+    weights[:, 13:22] = torch.where(positive_hotbar_choice, 6.0, 1.0)
+    weighted_mask = mask * weights
+    squared_error = (prediction - target).square() * weighted_mask
+    return squared_error.sum() / weighted_mask.sum().clamp_min(1.0)
 
 
 def evaluate(model, loader, device):

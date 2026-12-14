@@ -223,7 +223,7 @@ class CognitiveSystemTest {
     void learnedBehaviourNetworkUsesTwoSixtyFourNeuronLayers() {
         assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[0]);
         assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[1]);
-        assertEquals(106, HumanBehaviorModel.INPUT_COUNT);
+        assertEquals(88, HumanBehaviorModel.INPUT_COUNT);
         assertEquals(23, HumanBehaviorModel.OUTPUT_COUNT);
     }
 

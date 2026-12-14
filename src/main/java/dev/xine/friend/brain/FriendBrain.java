@@ -202,8 +202,8 @@ public final class FriendBrain {
                 command,
                 frame,
                 actor,
-                this.currentGoal == null
-                        || this.currentGoal.type() != GoalType.ESCAPE
+                !survivalActionApplied
+                        && (this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE)
         );
 
         boolean attentionEngaged = command.hasLookTarget();
@@ -266,6 +266,10 @@ public final class FriendBrain {
         this.lastWaitingForReaction = waitingForReaction;
 
         int selectedSlot = actor == null ? 0 : actor.getInventory().selected;
+        if (actor != null && !survivalActionApplied
+                && (this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE)) {
+            selectedSlot = this.humanBehaviorModel.predictSelectedHotbarSlot(frame, actor);
+        }
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
                 false, false, selectedSlot, 0.0F, 0.0F

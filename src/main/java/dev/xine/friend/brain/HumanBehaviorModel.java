@@ -8,11 +8,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.DiggerItem;
-import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.item.BowItem;
-import net.minecraft.world.item.CrossbowItem;
-import net.minecraft.world.item.TridentItem;
-import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.item.BlockItem;
 
 import java.nio.ByteBuffer;
@@ -24,7 +19,7 @@ import java.util.SplittableRandom;
 
 public final class HumanBehaviorModel {
     private static final int BASE_INPUT_COUNT = 34;
-    private static final int HOTBAR_FEATURES_PER_SLOT = 8;
+    private static final int HOTBAR_FEATURES_PER_SLOT = 6;
     private static final int HOTBAR_FEATURE_START = BASE_INPUT_COUNT;
     private static final int HOTBAR_OUTPUT_START = 13;
     public static final int HOLD_HOTBAR_OUTPUT = 22;
@@ -76,7 +71,7 @@ public final class HumanBehaviorModel {
         };
         String[] names = new String[INPUT_COUNT];
         System.arraycopy(base, 0, names, 0, base.length);
-        String[] features = {"present", "count", "durability", "tool", "weapon", "food", "block", "shield"};
+        String[] features = {"present", "count", "durability", "tool", "food", "block"};
         for (int slot = 0; slot < 9; slot++) {
             for (int feature = 0; feature < HOTBAR_FEATURES_PER_SLOT; feature++) {
                 names[HOTBAR_FEATURE_START + slot * HOTBAR_FEATURES_PER_SLOT + feature] =
@@ -492,11 +487,9 @@ public final class HumanBehaviorModel {
                     ? clamp(sample.inventoryDamage()[previousSlot] / 4096.0F, 0.0F, 1.0F)
                     : 0.0F;
 
-            String[] itemIds = sample.inventoryItems();
-            int[] counts = sample.inventoryCounts();
             int[] damages = sample.inventoryDamage();
             for (int slot = 0; slot < 9; slot++) {
-                encodeHotbarSlot(input, slot, stackFromRegistry(itemIds[slot], counts[slot], damages[slot]));
+                encodeHotbarSlot(input, slot, stackFromRegistry(items[slot], counts[slot], damages[slot]));
             }
         } else if (actor != null) {
             int occupied = 0;
@@ -535,9 +528,15 @@ public final class HumanBehaviorModel {
         for (int output = 0; output < OUTPUT_COUNT; output++) {
             if (!example.mask()[output]) continue;
             float error = pass.output()[output] - example.target()[output];
-            loss += error * error;
-            outputDelta[output] = 2.0F * error * (1.0F - pass.output()[output] * pass.output()[output]);
-            activeOutputs++;
+            float actionWeight = output >= HOTBAR_OUTPUT_START
+                    && output < HOLD_HOTBAR_OUTPUT
+                    && example.target()[output] > 0.0F
+                    ? 6.0F
+                    : 1.0F;
+            loss += error * error * actionWeight;
+            outputDelta[output] = 2.0F * error * actionWeight
+                    * (1.0F - pass.output()[output] * pass.output()[output]);
+            activeOutputs += (int) actionWeight;
         }
         if (activeOutputs == 0) return 0.0F;
 
@@ -722,8 +721,9 @@ public final class HumanBehaviorModel {
         if (item == Items.AIR) return ItemStack.EMPTY;
 
         ItemStack stack = new ItemStack(item, Math.max(1, Math.min(64, count)));
-        if (stack.isDamageableItem() && remainingDurability > 0) {
-            int damage = stack.getMaxDamage() - remainingDurability;
+        if (stack.isDamageableItem()) {
+            int remaining = Math.max(0, Math.min(stack.getMaxDamage(), remainingDurability));
+            int damage = stack.getMaxDamage() - remaining;
             stack.setDamageValue(Math.max(0, Math.min(stack.getMaxDamage(), damage)));
         }
         return stack;
@@ -737,13 +737,8 @@ public final class HumanBehaviorModel {
                 ? clamp((stack.getMaxDamage() - stack.getDamageValue()) / 4096.0F, 0.0F, 1.0F)
                 : 0.0F;
         input[offset + 3] = stack.getItem() instanceof DiggerItem ? 1.0F : 0.0F;
-        input[offset + 4] = stack.getItem() instanceof SwordItem
-                || stack.getItem() instanceof BowItem
-                || stack.getItem() instanceof CrossbowItem
-                || stack.getItem() instanceof TridentItem ? 1.0F : 0.0F;
-        input[offset + 5] = stack.isEdible() ? 1.0F : 0.0F;
-        input[offset + 6] = stack.getItem() instanceof BlockItem ? 1.0F : 0.0F;
-        input[offset + 7] = stack.getItem() instanceof ShieldItem ? 1.0F : 0.0F;
+        input[offset + 4] = stack.isEdible() ? 1.0F : 0.0F;
+        input[offset + 5] = stack.getItem() instanceof BlockItem ? 1.0F : 0.0F;
     }
 
     private int weightByteCount() {

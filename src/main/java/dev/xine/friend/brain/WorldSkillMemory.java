@@ -167,7 +167,7 @@ public final class WorldSkillMemory {
             int dx = x - experience.x();
             int dy = y - experience.y();
             int dz = z - experience.z();
-            if (age < 0L || age > 120L || dx * dx + dy * dy + dz * dz > 100) continue;
+            if (age < 0L || age > 40L || dx * dx + dy * dy + dz * dz > 4) continue;
             values.set(i, experience.withDropItem(item));
             this.replaceMining(values);
             return;
@@ -251,8 +251,8 @@ public final class WorldSkillMemory {
         int dz = z - this.pendingDropZ;
         if (!this.pendingDropBlock.isEmpty()
                 && tick >= this.pendingDropTick
-                && tick - this.pendingDropTick <= 120L
-                && dx * dx + dy * dy + dz * dz <= 100) {
+                && tick - this.pendingDropTick <= 40L
+                && dx * dx + dy * dy + dz * dz <= 4) {
             increment(this.dropsByBlock.computeIfAbsent(this.pendingDropBlock, ignored -> new HashMap<>()), item);
         }
         this.record("PICKUP", item, "", "x" + Math.max(1, count), tick, x, y, z);

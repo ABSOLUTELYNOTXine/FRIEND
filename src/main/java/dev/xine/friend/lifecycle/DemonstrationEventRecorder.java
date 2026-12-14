@@ -84,12 +84,12 @@ public final class DemonstrationEventRecorder {
         if (!(event.getEntity() instanceof ServerPlayer player) || event.getStack().isEmpty()) return;
         FriendPlayer friend = trainingFriend(player);
         if (friend == null) return;
-        var pos = player.blockPosition();
+        var dropPosition = event.getOriginalEntity().blockPosition();
         friend.getFriendBrain().recordDemonstratedPickup(
                 itemId(event.getStack()),
                 event.getStack().getCount(),
                 player.serverLevel().getGameTime(),
-                pos.getX(), pos.getY(), pos.getZ()
+                dropPosition.getX(), dropPosition.getY(), dropPosition.getZ()
         );
     }
 
