@@ -83,7 +83,7 @@ class CognitiveSystemTest {
             EntityObservation player = new EntityObservation(
                     playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
                     new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
-                    8.0D, true, tick
+                    8.0D, true, false, tick
             );
             brain.tick(frame(tick, List.of(player)));
         }
