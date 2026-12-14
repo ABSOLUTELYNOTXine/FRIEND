@@ -35,6 +35,7 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 import java.util.Objects;
+import java.util.List;
 import java.util.UUID;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,7 +98,16 @@ public final class FriendPlayer extends ServerPlayer {
     }
 
     public void learnFromHuman(MinecraftPerception.CaptureResult perception, HumanActionPacket sample, ServerPlayer demonstrator) {
-        this.brain.learnFromHuman(perception, demonstrator, sample);
+        this.learnFromHuman(perception, sample, demonstrator, List.of());
+    }
+
+    public void learnFromHuman(
+            MinecraftPerception.CaptureResult perception,
+            HumanActionPacket sample,
+            ServerPlayer demonstrator,
+            List<String> events
+    ) {
+        this.brain.learnFromHuman(perception, demonstrator, sample, events);
     }
 
     public void applySurvivalPhysicsDefaults() {
