@@ -161,8 +161,12 @@ public final class HumanBehaviorModel {
 
         float predictedYawDelta = clamp(prediction[11] * 90.0F, -18.0F, 18.0F) * 0.045F;
         float predictedPitchDelta = clamp(prediction[12] * 45.0F, -10.0F, 10.0F) * 0.045F;
-        float baseLookYaw = command.hasLookTarget() ? command.lookYaw() : frame.self().yaw();
-        float baseLookPitch = command.hasLookTarget() ? command.lookPitch() : frame.self().pitch();
+        float baseLookYaw = command.hasLookTarget()
+                ? command.lookYaw()
+                : actor == null ? frame.self().yaw() : actor.getYHeadRot();
+        float baseLookPitch = command.hasLookTarget()
+                ? command.lookPitch()
+                : actor == null ? frame.self().pitch() : actor.getXRot();
         float learnedLookYaw = wrapDegrees(baseLookYaw + predictedYawDelta);
         float learnedLookPitch = clamp(baseLookPitch + predictedPitchDelta, -90.0F, 90.0F);
         boolean learnedCameraMotion = Math.abs(predictedYawDelta) > 0.04F
@@ -245,7 +249,7 @@ public final class HumanBehaviorModel {
         int secondLayerCount = buffer.getInt();
         int outputCount = buffer.getInt();
         long sourceSamples = buffer.getLong();
-        if (magic != 0x31424846
+        if (magic != 0x32424846
                 || inputCount != INPUT_COUNT
                 || firstLayerCount != FIRST_LAYER_COUNT
                 || secondLayerCount != SECOND_LAYER_COUNT
@@ -274,7 +278,7 @@ public final class HumanBehaviorModel {
             return "{}";
         }
         StringBuilder json = new StringBuilder(1024);
-        json.append("{\"version\":1,\"input\":");
+        json.append("{\"version\":2,\"input\":");
         appendFloatArray(json, this.latestInput);
         json.append(",\"target\":");
         appendFloatArray(json, this.latestTarget);
@@ -328,7 +332,7 @@ public final class HumanBehaviorModel {
             input[6] = clamp((float) velocity.y / 0.5F, -1.0F, 1.0F);
         }
 
-        double yawRadians = Math.toRadians(frame.self().yaw());
+        double yawRadians = Math.toRadians(actor == null ? frame.self().yaw() : actor.getYHeadRot());
         input[7] = (float) Math.sin(yawRadians);
         input[8] = (float) Math.cos(yawRadians);
         input[9] = clamp(frame.self().pitch() / 90.0F, -1.0F, 1.0F);

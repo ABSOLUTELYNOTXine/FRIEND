@@ -26,7 +26,7 @@ Copy the exported `human-policy.bin` to the Minecraft instance's `config\friend\
 
 ## Model format
 
-`FHB1` is followed by little-endian integers for input count, first hidden layer, second hidden layer, output count, and a 64-bit gameplay sample count. The remaining bytes are float32 weights and biases in this order:
+`FHB2` is followed by little-endian integers for input count, first hidden layer, second hidden layer, output count, and a 64-bit gameplay sample count. The remaining bytes are float32 weights and biases in this order:
 
 1. 34 × 64 input-to-hidden weights
 2. 64 first-layer biases
@@ -35,6 +35,6 @@ Copy the exported `human-policy.bin` to the Minecraft instance's `config\friend\
 5. 64 × 13 hidden-to-output weights
 6. 13 output biases
 
-The current model has **7,245 trainable parameters**. It is a frame-level imitation model, not a full survival planner or a recurrent neural network. Increasing the layer width alone will not teach mining plans, crafting strategy, navigation, or long-term memory; those need their own data and task systems.
+The current model has **7,245 trainable parameters**. Version 2 records the camera/head yaw separately from the body heading used by navigation; the trainer intentionally skips version 1 samples because their yaw feature had different semantics. It is a frame-level imitation model, not a full survival planner or a recurrent neural network. Increasing the layer width alone will not teach mining plans, crafting strategy, navigation, or long-term memory; those need their own data and task systems.
 
 Keep volunteer archives private. They can contain gameplay positions, inventory contents, world state, and player identifiers.

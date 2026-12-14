@@ -26,7 +26,7 @@ INPUT_COUNT = 34
 HIDDEN_1 = 64
 HIDDEN_2 = 64
 OUTPUT_COUNT = 13
-MAGIC = b"FHB1"
+MAGIC = b"FHB2"
 
 
 class BehaviorNetwork(nn.Module):
@@ -64,6 +64,8 @@ def parse_example(record: dict[str, Any], source: Path, line_number: int):
         return None
     try:
         example = json.loads(raw) if isinstance(raw, str) else raw
+        if example.get("version") != 2:
+            return None
         features = np.asarray(example["input"], dtype=np.float32)
         target = np.asarray(example["target"], dtype=np.float32)
         mask = np.asarray(example["mask"], dtype=np.bool_)
@@ -265,7 +267,7 @@ def main():
     export_policy(model, args.output, gameplay_count)
 
     metadata = {
-        "format": "FHB1",
+        "format": "FHB2",
         "inputs": INPUT_COUNT,
         "hidden_layers": [HIDDEN_1, HIDDEN_2],
         "outputs": OUTPUT_COUNT,

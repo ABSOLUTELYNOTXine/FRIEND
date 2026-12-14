@@ -28,7 +28,7 @@ import java.util.Set;
 public final class SurvivalTaskController {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int MIN_BLUEPRINT_BLOCKS = 12;
-    private static final int MAX_BLUEPRINT_BLOCKS = 80;
+    private static final int MAX_BLUEPRINT_BLOCKS = 128;
 
     private BlockPos miningTarget;
     private long miningStartedAt = Long.MIN_VALUE;
