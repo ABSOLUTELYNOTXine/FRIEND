@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -37,6 +38,7 @@ public final class FriendPlayer extends ServerPlayer {
     private Vec3 previousTracePosition;
     private long lastTraceTick = Long.MIN_VALUE;
     private long lastStallWarningTick = Long.MIN_VALUE;
+    private long lastPhysicsTraceTick = Long.MIN_VALUE;
 
     public FriendPlayer(MinecraftServer server, ServerLevel level, com.mojang.authlib.GameProfile profile) {
         super(server, level, profile);
@@ -76,6 +78,39 @@ public final class FriendPlayer extends ServerPlayer {
     public void tickFriendConnection() {
         this.friendConnection.tick();
     }
+
+    public void applyDeferredMovement(long serverTick) {
+        if (this.isRemoved() || !this.isAlive() || this.isPassenger()) {
+            return;
+        }
+
+        Vec3 velocity = this.getDeltaMovement();
+        Vec3 before = this.position();
+        if (velocity.lengthSqr() > 1.0E-8D) {
+            this.move(MoverType.SELF, velocity);
+        }
+
+        if (this.lastPhysicsTraceTick == Long.MIN_VALUE
+                || serverTick - this.lastPhysicsTraceTick >= 20L) {
+            Vec3 after = this.position();
+            LOGGER.info(
+                    "[FRIEND_PHYSICS] name={} tick={} velocity=({},{},{}) appliedDelta=({},{},{}) grounded={} horizontalCollision={} verticalCollision={}",
+                    this.getGameProfile().getName(),
+                    serverTick,
+                    round(velocity.x),
+                    round(velocity.y),
+                    round(velocity.z),
+                    round(after.x - before.x),
+                    round(after.y - before.y),
+                    round(after.z - before.z),
+                    this.onGround(),
+                    this.horizontalCollision,
+                    this.verticalCollision
+            );
+            this.lastPhysicsTraceTick = serverTick;
+        }
+    }
+
 
     @Override
     public boolean canBeCollidedWith() {

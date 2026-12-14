@@ -1,19 +1,21 @@
-
 # Neural Policy
 
 ## Purpose
 
-The neural policy is the recurrent decision layer between perception/motivation and the symbolic planner/motor. It is not intended to simulate every biological neuron. It uses arrays and fixed-size matrix operations so the server tick remains predictable.
+The neural policy is the recurrent decision layer between perception/motivation and the symbolic planner/motor. It uses two hidden layers of 64 neurons each. The network is evaluated with fixed-size matrix operations so server-tick cost stays predictable.
 
 ## Topology
 
 | Layer | Size | Role |
 |---|---:|---|
 | Sensory input | 26 | Current observations and motivation signals |
-| Recurrent state | 24 | Persistent activations and short context |
+| Recurrent hidden layer | 64 | Sensory features and persistent short-term state |
+| Associative hidden layer | 64 | Combines temporal and contextual features |
 | Action projection | 8 | Behavioural biases |
 
-Each recurrent unit receives weighted sensory input and signals from the previous tick's recurrent state. A bounded activation function and leaky update preserve some history without allowing activations to grow without limit.
+The first hidden layer receives weighted sensory input and recurrent signals from its previous activation state. The second hidden layer combines those activations before the eight action channels are calculated.
+
+The original 24 recurrent features are retained as the core pathways. The expanded neurons add deterministic feature combinations and connections into the associative layer. Existing worlds remain compatible: legacy `Neuron0` through `Neuron23` state is loaded into the first 24 neurons, while new neurons start neutral.
 
 ## Signal interpretation
 
@@ -30,9 +32,9 @@ The output channels represent safety, social, curiosity, gaze, movement, obstacl
 
 ## Synapses and training status
 
-Weights are currently hand-authored initial priors. They are not learned, fitted, or trained on human gameplay. Adding a recurrent layer alone does not make the behaviour human. The intended next step is to record representative human movement traces, construct bounded training examples, train weights offline, and compare the policy against held-out traces and in-game tasks.
+Weights are currently hand-authored initial priors. They are not learned, fitted, or trained on human gameplay. Increasing the number of neurons does not by itself make behaviour more human or give the agent new knowledge. The intended next step is to record representative human movement traces, train weights offline, and compare the policy against held-out traces and in-game tasks.
 
-The model state is saved with the player's brain state. The weight topology is deterministic in code, so a save stores the recurrent activation state rather than duplicating every fixed matrix.
+The model's recurrent state is saved with the player's brain state. The weight topology is deterministic in code, so a save stores activations rather than duplicating every fixed matrix.
 
 ## Safety and authority
 

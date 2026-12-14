@@ -27,6 +27,7 @@ public final class AgentTickHandler {
 
             try {
                 friend.tickFriendConnection();
+                friend.applyDeferredMovement(serverTick);
                 friend.traceDiagnostics(serverTick);
             } catch (RuntimeException exception) {
                 LOGGER.error(

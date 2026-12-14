@@ -2,6 +2,7 @@ package dev.xine.friend.brain;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 
 import java.util.Comparator;
 import java.util.Optional;
@@ -10,18 +11,27 @@ import java.util.UUID;
 
 public final class NeuralPolicy {
     private static final int INPUT_COUNT = 26;
-    private static final int NEURON_COUNT = 24;
+    private static final int FIRST_LAYER_COUNT = 64;
+    private static final int SECOND_LAYER_COUNT = 64;
+    private static final int LEGACY_NEURON_COUNT = 24;
     private static final int OUTPUT_COUNT = 8;
 
-    private final float[][] dendrites = new float[NEURON_COUNT][INPUT_COUNT];
-    private final float[][] recurrentSynapses = new float[NEURON_COUNT][NEURON_COUNT];
-    private final float[][] axons = new float[OUTPUT_COUNT][NEURON_COUNT];
-    private final float[] membrane = new float[NEURON_COUNT];
+    private final float[][] dendrites = new float[FIRST_LAYER_COUNT][INPUT_COUNT];
+    private final float[][] recurrentSynapses = new float[FIRST_LAYER_COUNT][FIRST_LAYER_COUNT];
+    private final float[][] associativeSynapses = new float[SECOND_LAYER_COUNT][FIRST_LAYER_COUNT];
+    private final float[][] axons = new float[OUTPUT_COUNT][SECOND_LAYER_COUNT];
+    private final float[] membrane = new float[FIRST_LAYER_COUNT];
 
     public NeuralPolicy() {
         this.configureSensoryNeurons();
+        this.configureExpandedSensoryNeurons();
         this.configureRecurrentConnections();
+        this.configureAssociativeConnections();
         this.configureOutputConnections();
+    }
+
+    public static int[] hiddenLayerSizes() {
+        return new int[]{FIRST_LAYER_COUNT, SECOND_LAYER_COUNT};
     }
 
     public NeuralDecision evaluate(
@@ -33,12 +43,13 @@ public final class NeuralPolicy {
     ) {
         float[] input = this.encode(frame, motivation, focus, newlyObserved, relationships);
         float[] previous = this.membrane.clone();
-        for (int neuron = 0; neuron < NEURON_COUNT; neuron++) {
+
+        for (int neuron = 0; neuron < FIRST_LAYER_COUNT; neuron++) {
             double potential = 0.0D;
             for (int signal = 0; signal < INPUT_COUNT; signal++) {
                 potential += this.dendrites[neuron][signal] * input[signal];
             }
-            for (int source = 0; source < NEURON_COUNT; source++) {
+            for (int source = 0; source < FIRST_LAYER_COUNT; source++) {
                 potential += this.recurrentSynapses[neuron][source] * previous[source];
             }
 
@@ -51,11 +62,20 @@ public final class NeuralPolicy {
             );
         }
 
+        float[] cognitiveLayer = new float[SECOND_LAYER_COUNT];
+        for (int neuron = 0; neuron < SECOND_LAYER_COUNT; neuron++) {
+            double potential = 0.0D;
+            for (int source = 0; source < FIRST_LAYER_COUNT; source++) {
+                potential += this.associativeSynapses[neuron][source] * this.membrane[source];
+            }
+            cognitiveLayer[neuron] = (float) Math.tanh(potential);
+        }
+
         float[] output = new float[OUTPUT_COUNT];
         for (int action = 0; action < OUTPUT_COUNT; action++) {
             double potential = 0.0D;
-            for (int neuron = 0; neuron < NEURON_COUNT; neuron++) {
-                potential += this.axons[action][neuron] * this.membrane[neuron];
+            for (int neuron = 0; neuron < SECOND_LAYER_COUNT; neuron++) {
+                potential += this.axons[action][neuron] * cognitiveLayer[neuron];
             }
             output[action] = sigmoid((float) potential);
         }
@@ -109,15 +129,23 @@ public final class NeuralPolicy {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        for (int i = 0; i < NEURON_COUNT; i++) {
-            tag.putFloat("Neuron" + i, this.membrane[i]);
+        tag.putInt("NeuralArchitectureVersion", 2);
+        for (int i = 0; i < FIRST_LAYER_COUNT; i++) {
+            tag.putFloat("LayerOneNeuron" + i, this.membrane[i]);
         }
         return tag;
     }
 
     public void loadState(CompoundTag tag) {
-        for (int i = 0; i < NEURON_COUNT; i++) {
-            this.membrane[i] = clamp(tag.getFloat("Neuron" + i), -1.0F, 1.0F);
+        boolean hasCurrentState = tag.contains("LayerOneNeuron0", Tag.TAG_FLOAT);
+        for (int i = 0; i < FIRST_LAYER_COUNT; i++) {
+            float state = 0.0F;
+            if (hasCurrentState) {
+                state = tag.getFloat("LayerOneNeuron" + i);
+            } else if (i < LEGACY_NEURON_COUNT) {
+                state = tag.getFloat("Neuron" + i);
+            }
+            this.membrane[i] = clamp(state, -1.0F, 1.0F);
         }
     }
 
@@ -243,15 +271,28 @@ public final class NeuralPolicy {
         connect(7, 10, 0.55F);
         connect(7, 24, 0.25F);
 
-        for (int neuron = 8; neuron < NEURON_COUNT; neuron++) {
+        for (int neuron = 8; neuron < LEGACY_NEURON_COUNT; neuron++) {
             int source = neuron - 8;
             connect(neuron, source, 0.34F);
             connect(neuron, (source + 7) % INPUT_COUNT, 0.12F);
         }
     }
 
+    private void configureExpandedSensoryNeurons() {
+        for (int neuron = LEGACY_NEURON_COUNT; neuron < FIRST_LAYER_COUNT; neuron++) {
+            int feature = neuron - LEGACY_NEURON_COUNT;
+            int primary = (feature * 7 + 3) % INPUT_COUNT;
+            int secondary = (feature * 11 + 9) % INPUT_COUNT;
+            int tertiary = (feature * 13 + 17) % INPUT_COUNT;
+
+            connect(neuron, primary, feature % 2 == 0 ? 0.38F : -0.38F);
+            connect(neuron, secondary, feature % 3 == 0 ? 0.24F : -0.24F);
+            connect(neuron, tertiary, feature % 4 < 2 ? 0.14F : -0.14F);
+        }
+    }
+
     private void configureRecurrentConnections() {
-        for (int neuron = 0; neuron < NEURON_COUNT; neuron++) {
+        for (int neuron = 0; neuron < FIRST_LAYER_COUNT; neuron++) {
             this.recurrentSynapses[neuron][neuron] = 0.48F;
         }
         this.recurrentSynapses[1][0] = -0.12F;
@@ -260,9 +301,37 @@ public final class NeuralPolicy {
         this.recurrentSynapses[4][3] = 0.12F;
         this.recurrentSynapses[6][2] = 0.16F;
         this.recurrentSynapses[7][5] = -0.12F;
-        for (int neuron = 8; neuron < NEURON_COUNT; neuron++) {
+
+        for (int neuron = 8; neuron < LEGACY_NEURON_COUNT; neuron++) {
             this.recurrentSynapses[neuron][neuron - 1] = 0.08F;
             this.recurrentSynapses[neuron - 1][neuron] = 0.05F;
+        }
+
+        for (int neuron = LEGACY_NEURON_COUNT; neuron < FIRST_LAYER_COUNT; neuron++) {
+            int coreNeuron = (neuron - LEGACY_NEURON_COUNT) % LEGACY_NEURON_COUNT;
+            this.recurrentSynapses[neuron][coreNeuron] = 0.07F;
+            this.recurrentSynapses[coreNeuron][neuron] = 0.04F;
+        }
+    }
+
+    private void configureAssociativeConnections() {
+        for (int neuron = 0; neuron < SECOND_LAYER_COUNT; neuron++) {
+            this.associativeSynapses[neuron][neuron] = 0.88F;
+            this.associativeSynapses[neuron][(neuron + 1) % FIRST_LAYER_COUNT] = 0.06F;
+            this.associativeSynapses[neuron][(neuron + 9) % FIRST_LAYER_COUNT] = -0.035F;
+        }
+
+        for (int neuron = 0; neuron < LEGACY_NEURON_COUNT; neuron++) {
+            int firstFeature = LEGACY_NEURON_COUNT + (neuron * 7) % 40;
+            int secondFeature = LEGACY_NEURON_COUNT + (neuron * 13 + 3) % 40;
+            this.associativeSynapses[neuron][firstFeature] += 0.12F;
+            this.associativeSynapses[neuron][secondFeature] -= 0.06F;
+        }
+
+        for (int neuron = LEGACY_NEURON_COUNT; neuron < SECOND_LAYER_COUNT; neuron++) {
+            int coreNeuron = (neuron - LEGACY_NEURON_COUNT) % LEGACY_NEURON_COUNT;
+            this.associativeSynapses[neuron][coreNeuron] += 0.18F;
+            this.associativeSynapses[neuron][(coreNeuron + 7) % LEGACY_NEURON_COUNT] += 0.08F;
         }
     }
 
@@ -284,6 +353,15 @@ public final class NeuralPolicy {
         this.axons[7][0] = 0.5F;
         this.axons[7][2] = 0.5F;
         this.axons[7][5] = -0.6F;
+
+        for (int neuron = LEGACY_NEURON_COUNT; neuron < SECOND_LAYER_COUNT; neuron++) {
+            for (int action = 0; action < OUTPUT_COUNT; action++) {
+                if ((neuron * 3 + action * 5) % 17 == 0) {
+                    float sign = (neuron + action) % 2 == 0 ? 1.0F : -1.0F;
+                    this.axons[action][neuron] = sign * 0.035F;
+                }
+            }
+        }
     }
 
     private void connect(int neuron, int input, float weight) {

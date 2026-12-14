@@ -6,7 +6,7 @@ FRIEND is built around a server-side `ServerPlayer` body, a perception-and-memor
 
 The body is registered in the vanilla server player list and is not a summonable mob. Its profile UUID is stable per world, while a readable random nickname is generated once and persisted. A fake serverbound connection uses an embedded channel. The channel's packet listener is explicitly ticked at the end of each server tick because it is not part of the server's regular socket connection listener.
 
-The player's game mode and abilities are forced to survival defaults. Gravity is enabled and fall checks run through the server-side damage path. The connection discards its own outbound packets after completing send callbacks, preventing an unread outgoing queue from growing indefinitely.
+The player's game mode and abilities are forced to survival defaults. The fake connection runs the normal player tick, but vanilla's server packet listener deliberately snaps a ServerPlayer back to its last accepted position after simulating physics because it expects a real client movement packet. FRIEND therefore applies the computed velocity once more after that snap-back, using vanilla Entity.move. This preserves the server's collision resolution, gravity and knockback while allowing the resulting position to become the starting position for the next tick. Fall checks run through the server-side damage path. The connection discards its own outbound packets after completing send callbacks, preventing an unread outgoing queue from growing indefinitely.
 
 ## Cognition
 
@@ -26,4 +26,4 @@ The mod emits structured log records for spawn, skin lookup, goal/action changes
 
 ## Current limitations
 
-The neural weights remain hand-authored and untrained. Movement still lacks global pathfinding. Full survival actions, sound perception, and natural-language conversation are not implemented. CI checks compilation and unit tests, not in-game behavior.
+The two hidden neural layers contain 64 neurons each, but their weights remain hand-authored and untrained. Movement still lacks global pathfinding. Full survival actions, sound perception, and natural-language conversation are not implemented. CI checks compilation and unit tests, not in-game behavior.

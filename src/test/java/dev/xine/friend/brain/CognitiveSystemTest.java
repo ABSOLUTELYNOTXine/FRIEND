@@ -14,6 +14,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CognitiveSystemTest {
     @Test
+    void hiddenLayersContainSixtyFourNeuronsEach() {
+        assertEquals(64, NeuralPolicy.hiddenLayerSizes()[0]);
+        assertEquals(64, NeuralPolicy.hiddenLayerSizes()[1]);
+    }
+
+    @Test
+    void legacyRecurrentStateLoadsIntoExpandedNetwork() {
+        CompoundTag legacy = new CompoundTag();
+        legacy.putFloat("Neuron0", 0.35F);
+        legacy.putFloat("Neuron23", -0.2F);
+
+        NeuralPolicy policy = new NeuralPolicy();
+        policy.loadState(legacy);
+        CompoundTag saved = policy.saveState();
+
+        assertEquals(0.35F, saved.getFloat("LayerOneNeuron0"), 0.0001F);
+        assertEquals(-0.2F, saved.getFloat("LayerOneNeuron23"), 0.0001F);
+        assertEquals(0.0F, saved.getFloat("LayerOneNeuron63"), 0.0001F);
+    }
+
+    @Test
     void memoryRecordsDiscoveryAndLetsConfidenceDecay() {
         MemorySystem memory = new MemorySystem();
         UUID id = UUID.randomUUID();
