@@ -22,11 +22,11 @@ except ImportError as exc:
     ) from exc
 
 
-INPUT_COUNT = 34
+INPUT_COUNT = 106
 HIDDEN_1 = 64
 HIDDEN_2 = 64
-OUTPUT_COUNT = 13
-MAGIC = b"FHB2"
+OUTPUT_COUNT = 23
+MAGIC = b"FHB3"
 
 
 class BehaviorNetwork(nn.Module):
@@ -64,7 +64,7 @@ def parse_example(record: dict[str, Any], source: Path, line_number: int):
         return None
     try:
         example = json.loads(raw) if isinstance(raw, str) else raw
-        if example.get("version") != 2:
+        if example.get("version") != 3:
             return None
         features = np.asarray(example["input"], dtype=np.float32)
         target = np.asarray(example["target"], dtype=np.float32)
@@ -227,7 +227,7 @@ def main():
     print(f"Usable examples: {len(samples)} (gameplay={gameplay_count}, inventory={inventory_count})")
     print(f"Skipped malformed/old-format rows: {malformed}")
     print(f"Chronological split: train={len(train_samples)}, validation={len(validation_samples)}")
-    print(f"Architecture: {INPUT_COUNT}->{HIDDEN_1}->{HIDDEN_2}->{OUTPUT_COUNT}")
+    print(f"Architecture: {INPUT_COUNT}->{HIDDEN_1}->{HIDDEN_2}->{OUTPUT_COUNT} (9 hotbar choices + hold)")
     print(f"Trainable parameters: {parameter_count}")
 
     for epoch in range(1, args.epochs + 1):
@@ -267,7 +267,7 @@ def main():
     export_policy(model, args.output, gameplay_count)
 
     metadata = {
-        "format": "FHB2",
+        "format": "FHB3",
         "inputs": INPUT_COUNT,
         "hidden_layers": [HIDDEN_1, HIDDEN_2],
         "outputs": OUTPUT_COUNT,

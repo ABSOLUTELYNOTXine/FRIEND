@@ -170,8 +170,16 @@ class CognitiveSystemTest {
 
         assertTrue(game[0]);
         assertTrue(game[5]);
+        assertTrue(game[13]);
+        assertTrue(game[21]);
+        assertTrue(game[22]);
         assertFalse(game[7]);
         for (int i = 0; i <= 6; i++) {
+            assertFalse(inventory[i]);
+            assertFalse(container[i]);
+            assertFalse(chat[i]);
+        }
+        for (int i = 13; i <= 22; i++) {
             assertFalse(inventory[i]);
             assertFalse(container[i]);
             assertFalse(chat[i]);
@@ -184,9 +192,39 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void hotbarTrainingDistinguishesSelectionFromHoldingCurrentSlot() {
+        assertEquals(HumanBehaviorModel.HOLD_HOTBAR_OUTPUT,
+                HumanBehaviorModel.hotbarTargetIndex(4, 4));
+        assertEquals(13, HumanBehaviorModel.hotbarTargetIndex(4, 0));
+        assertEquals(21, HumanBehaviorModel.hotbarTargetIndex(2, 8));
+    }
+
+    @Test
+    void legacyBehaviorWeightsMigrateIntoExpandedHotbarNetwork() {
+        int legacyFloatCount = 64 * 34 + 64 + 64 * 64 + 64 + 13 * 64 + 13;
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer
+                .allocate(legacyFloatCount * Float.BYTES)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        buffer.putFloat(0, 0.25F);
+
+        CompoundTag legacy = new CompoundTag();
+        legacy.putInt("Version", 1);
+        legacy.putByteArray("Weights", buffer.array());
+
+        HumanBehaviorModel model = new HumanBehaviorModel(400L);
+        model.loadState(legacy);
+        CompoundTag migrated = model.saveState();
+
+        assertEquals(2, migrated.getInt("Version"));
+        assertTrue(migrated.getByteArray("Weights").length > buffer.array().length);
+    }
+
+    @Test
     void learnedBehaviourNetworkUsesTwoSixtyFourNeuronLayers() {
         assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[0]);
         assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[1]);
+        assertEquals(106, HumanBehaviorModel.INPUT_COUNT);
+        assertEquals(23, HumanBehaviorModel.OUTPUT_COUNT);
     }
 
     @Test

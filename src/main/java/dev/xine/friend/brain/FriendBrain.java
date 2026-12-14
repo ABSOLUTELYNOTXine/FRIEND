@@ -174,9 +174,9 @@ public final class FriendBrain {
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
         }
 
+        boolean survivalActionApplied = false;
         boolean survivalGoalAllowed = this.currentGoal == null
-                || this.currentGoal.type() == GoalType.EXPLORE
-                || this.currentGoal.type() == GoalType.IDLE;
+                || this.currentGoal.type() != GoalType.ESCAPE;
         if (actor != null && survivalGoalAllowed) {
             ServerPlayer demonstrator = null;
             if (actor.getServer() != null) {
@@ -194,6 +194,7 @@ public final class FriendBrain {
             );
             if (survivalCommand.isPresent()) {
                 command = survivalCommand.get();
+                survivalActionApplied = true;
             }
         }
 
@@ -350,6 +351,14 @@ public final class FriendBrain {
 
     public long learnedInventorySampleCount() {
         return this.humanBehaviorModel.inventorySamples();
+    }
+
+    public long learnedHotbarSampleCount() {
+        return this.humanBehaviorModel.hotbarSamples();
+    }
+
+    public long learnedHotbarSwitchSampleCount() {
+        return this.humanBehaviorModel.hotbarSwitchSamples();
     }
 
     public float learnedTrainingLoss() {

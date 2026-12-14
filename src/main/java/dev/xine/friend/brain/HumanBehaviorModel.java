@@ -3,7 +3,17 @@ package dev.xine.friend.brain;
 import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.DiggerItem;
+import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.item.ShieldItem;
+import net.minecraft.world.item.BlockItem;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -13,10 +23,15 @@ import java.util.List;
 import java.util.SplittableRandom;
 
 public final class HumanBehaviorModel {
-    public static final int INPUT_COUNT = 34;
+    private static final int BASE_INPUT_COUNT = 34;
+    private static final int HOTBAR_FEATURES_PER_SLOT = 8;
+    private static final int HOTBAR_FEATURE_START = BASE_INPUT_COUNT;
+    private static final int HOTBAR_OUTPUT_START = 13;
+    public static final int HOLD_HOTBAR_OUTPUT = 22;
+    public static final int INPUT_COUNT = BASE_INPUT_COUNT + 9 * HOTBAR_FEATURES_PER_SLOT;
     public static final int FIRST_LAYER_COUNT = 64;
     public static final int SECOND_LAYER_COUNT = 64;
-    public static final int OUTPUT_COUNT = 13;
+    public static final int OUTPUT_COUNT = 23;
     public static final long MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE = 2500L;
     private static final int REPLAY_CAPACITY = 512;
     private static final float LEARNING_RATE = 0.00045F;
@@ -34,6 +49,8 @@ public final class HumanBehaviorModel {
     private long trainingSamples;
     private long inventorySamples;
     private long gameplaySamples;
+    private long hotbarSamples;
+    private long hotbarSwitchSamples;
     private float lastLoss;
     private float averageLoss;
     private boolean externalWeightsLoaded;
@@ -42,24 +59,48 @@ public final class HumanBehaviorModel {
     private float[] latestTarget;
     private boolean[] latestMask;
 
-    private static final String[] INPUT_NAMES = {
-            "health_ratio", "hunger_ratio", "armor_ratio", "grounded",
-            "in_water", "horizontal_speed", "vertical_speed", "yaw_sin",
-            "yaw_cos", "pitch", "hostile_proximity", "player_proximity",
-            "passive_proximity", "player_looking_at_friend", "target_direction_x",
-            "target_direction_z", "front_obstacle", "left_obstacle", "right_obstacle",
-            "entity_density", "night", "raining", "inventory_screen", "container_screen",
-            "inventory_occupancy", "selected_hotbar_slot", "held_item_count",
-            "cursor_item_count", "inventory_changed", "last_mouse_button",
-            "mouse_x", "mouse_y", "menu_slot_count", "held_item_durability"
-    };
+    private static final String[] INPUT_NAMES = createInputNames();
+    private static final String[] OUTPUT_NAMES = createOutputNames();
 
-    private static final String[] OUTPUT_NAMES = {
-            "move_forward", "move_strafe", "jump", "sneak", "sprint",
-            "attack", "use", "inventory_open", "container_open",
-            "inventory_left_click", "inventory_right_click",
-            "look_yaw_delta", "look_pitch_delta"
-    };
+    private static String[] createInputNames() {
+        String[] base = {
+                "health_ratio", "hunger_ratio", "armor_ratio", "grounded",
+                "in_water", "horizontal_speed", "vertical_speed", "yaw_sin",
+                "yaw_cos", "pitch", "hostile_proximity", "player_proximity",
+                "passive_proximity", "player_looking_at_friend", "target_direction_x",
+                "target_direction_z", "front_obstacle", "left_obstacle", "right_obstacle",
+                "entity_density", "night", "raining", "inventory_screen", "container_screen",
+                "inventory_occupancy", "previous_hotbar_slot", "previous_item_count",
+                "cursor_item_count", "inventory_changed", "last_mouse_button",
+                "mouse_x", "mouse_y", "menu_slot_count", "previous_item_durability"
+        };
+        String[] names = new String[INPUT_COUNT];
+        System.arraycopy(base, 0, names, 0, base.length);
+        String[] features = {"present", "count", "durability", "tool", "weapon", "food", "block", "shield"};
+        for (int slot = 0; slot < 9; slot++) {
+            for (int feature = 0; feature < HOTBAR_FEATURES_PER_SLOT; feature++) {
+                names[HOTBAR_FEATURE_START + slot * HOTBAR_FEATURES_PER_SLOT + feature] =
+                        "hotbar_" + slot + "_" + features[feature];
+            }
+        }
+        return names;
+    }
+
+    private static String[] createOutputNames() {
+        String[] base = {
+                "move_forward", "move_strafe", "jump", "sneak", "sprint",
+                "attack", "use", "inventory_open", "container_open",
+                "inventory_left_click", "inventory_right_click",
+                "look_yaw_delta", "look_pitch_delta"
+        };
+        String[] names = new String[OUTPUT_COUNT];
+        System.arraycopy(base, 0, names, 0, base.length);
+        for (int slot = 0; slot < 9; slot++) {
+            names[HOTBAR_OUTPUT_START + slot] = "select_hotbar_" + slot;
+        }
+        names[HOLD_HOTBAR_OUTPUT] = "hold_hotbar_slot";
+        return names;
+    }
 
     public HumanBehaviorModel(long seed) {
         this.random = new SplittableRandom(seed ^ 0xD1B54A32D192ED03L);
@@ -82,6 +123,11 @@ public final class HumanBehaviorModel {
             target[6] = binary(sample.use());
             target[11] = clamp(sample.yawDelta() / 90.0F, -1.0F, 1.0F);
             target[12] = clamp(sample.pitchDelta() / 45.0F, -1.0F, 1.0F);
+            target[hotbarTargetIndex(sample.previousSelectedSlot(), sample.selectedSlot())] = 1.0F;
+            this.hotbarSamples++;
+            if (sample.previousSelectedSlot() != sample.selectedSlot()) {
+                this.hotbarSwitchSamples++;
+            }
             this.gameplaySamples++;
         } else if (screenMode == HumanActionPacket.INVENTORY
                 || screenMode == HumanActionPacket.CONTAINER) {
@@ -118,6 +164,9 @@ public final class HumanBehaviorModel {
             for (int i = 0; i <= 6; i++) mask[i] = true;
             mask[11] = true;
             mask[12] = true;
+            for (int i = HOTBAR_OUTPUT_START; i <= HOLD_HOTBAR_OUTPUT; i++) {
+                mask[i] = true;
+            }
         } else if (screenMode == HumanActionPacket.INVENTORY
                 || screenMode == HumanActionPacket.CONTAINER) {
             for (int i = 7; i <= 10; i++) mask[i] = true;
@@ -127,6 +176,43 @@ public final class HumanBehaviorModel {
 
     public float[] predict(PerceptionFrame frame, ServerPlayer actor) {
         return this.forward(encode(frame, actor, null)).output();
+    }
+
+    public int predictSelectedHotbarSlot(PerceptionFrame frame, ServerPlayer actor) {
+        if (actor == null
+                || (!this.externalWeightsLoaded
+                && this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)) {
+            return actor == null ? 0 : actor.getInventory().selected;
+        }
+        float[] prediction = this.predict(frame, actor);
+        int bestSlot = -1;
+        float bestScore = Float.NEGATIVE_INFINITY;
+        for (int slot = 0; slot < 9; slot++) {
+            float score = prediction[HOTBAR_OUTPUT_START + slot];
+            if (score > bestScore) {
+                bestScore = score;
+                bestSlot = slot;
+            }
+        }
+        float holdScore = prediction[HOLD_HOTBAR_OUTPUT];
+        if (bestSlot < 0 || bestScore < 0.35F || bestScore < holdScore + 0.18F) {
+            return actor.getInventory().selected;
+        }
+        return bestSlot;
+    }
+
+    static int hotbarTargetIndex(int previousSlot, int selectedSlot) {
+        int previous = Math.max(0, Math.min(8, previousSlot));
+        int selected = Math.max(0, Math.min(8, selectedSlot));
+        return previous == selected ? HOLD_HOTBAR_OUTPUT : HOTBAR_OUTPUT_START + selected;
+    }
+
+    public long hotbarSamples() {
+        return this.hotbarSamples;
+    }
+
+    public long hotbarSwitchSamples() {
+        return this.hotbarSwitchSamples;
     }
 
     public MotorCommand applyLearnedMovement(
@@ -211,10 +297,12 @@ public final class HumanBehaviorModel {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 1);
+        tag.putInt("Version", 2);
         tag.putLong("TrainingSamples", this.trainingSamples);
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InventorySamples", this.inventorySamples);
+        tag.putLong("HotbarSamples", this.hotbarSamples);
+        tag.putLong("HotbarSwitchSamples", this.hotbarSwitchSamples);
         tag.putFloat("LastLoss", this.lastLoss);
         tag.putFloat("AverageLoss", this.averageLoss);
         tag.putBoolean("ExternalWeightsLoaded", this.externalWeightsLoaded);
@@ -224,15 +312,24 @@ public final class HumanBehaviorModel {
     }
 
     public void loadState(CompoundTag tag) {
-        if (tag.getInt("Version") != 1 || !tag.contains("Weights")) return;
+        int version = tag.getInt("Version");
+        if (!tag.contains("Weights")) return;
         byte[] bytes = tag.getByteArray("Weights");
-        if (bytes.length != this.weightByteCount()) return;
-
         ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-        this.readWeights(buffer);
+
+        if (version == 1 && bytes.length == this.legacyWeightByteCount()) {
+            this.readLegacyWeights(buffer);
+        } else if (version == 2 && bytes.length == this.weightByteCount()) {
+            this.readWeights(buffer);
+        } else {
+            return;
+        }
+
         this.trainingSamples = Math.max(0L, tag.getLong("TrainingSamples"));
         this.gameplaySamples = Math.max(0L, tag.getLong("GameplaySamples"));
         this.inventorySamples = Math.max(0L, tag.getLong("InventorySamples"));
+        this.hotbarSamples = Math.max(0L, tag.getLong("HotbarSamples"));
+        this.hotbarSwitchSamples = Math.max(0L, tag.getLong("HotbarSwitchSamples"));
         this.lastLoss = finiteOrZero(tag.getFloat("LastLoss"));
         this.averageLoss = finiteOrZero(tag.getFloat("AverageLoss"));
         this.externalWeightsLoaded = tag.getBoolean("ExternalWeightsLoaded");
@@ -249,15 +346,25 @@ public final class HumanBehaviorModel {
         int secondLayerCount = buffer.getInt();
         int outputCount = buffer.getInt();
         long sourceSamples = buffer.getLong();
-        if (magic != 0x32424846
-                || inputCount != INPUT_COUNT
-                || firstLayerCount != FIRST_LAYER_COUNT
-                || secondLayerCount != SECOND_LAYER_COUNT
-                || outputCount != OUTPUT_COUNT
-                || buffer.remaining() != this.weightByteCount()) {
+
+        if (firstLayerCount != FIRST_LAYER_COUNT || secondLayerCount != SECOND_LAYER_COUNT) {
             return false;
         }
-        this.readWeights(buffer);
+
+        if (magic == 0x33424846
+                && inputCount == INPUT_COUNT
+                && outputCount == OUTPUT_COUNT
+                && buffer.remaining() == this.weightByteCount()) {
+            this.readWeights(buffer);
+        } else if (magic == 0x32424846
+                && inputCount == BASE_INPUT_COUNT
+                && outputCount == 13
+                && buffer.remaining() == this.legacyWeightByteCount()) {
+            this.readLegacyWeights(buffer);
+        } else {
+            return false;
+        }
+
         this.externalWeightsLoaded = true;
         this.externalWeightsHash = java.util.Arrays.hashCode(fileBytes);
         this.gameplaySamples = Math.max(this.gameplaySamples, Math.max(0L, sourceSamples));
@@ -278,7 +385,7 @@ public final class HumanBehaviorModel {
             return "{}";
         }
         StringBuilder json = new StringBuilder(1024);
-        json.append("{\"version\":2,\"input\":");
+        json.append("{\"version\":3,\"input\":");
         appendFloatArray(json, this.latestInput);
         json.append(",\"target\":");
         appendFloatArray(json, this.latestTarget);
@@ -309,6 +416,8 @@ public final class HumanBehaviorModel {
         return "{\"trainingSamples\":" + this.trainingSamples
                 + ",\"gameplaySamples\":" + this.gameplaySamples
                 + ",\"inventorySamples\":" + this.inventorySamples
+                + ",\"hotbarSamples\":" + this.hotbarSamples
+                + ",\"hotbarSwitchSamples\":" + this.hotbarSwitchSamples
                 + ",\"replaySize\":" + this.replay.size()
                 + ",\"lastLoss\":" + this.lastLoss
                 + ",\"averageLoss\":" + this.averageLoss
@@ -369,26 +478,35 @@ public final class HumanBehaviorModel {
             for (int i = 0; i < items.length; i++) {
                 if (!items[i].isBlank() && counts[i] > 0) occupied++;
             }
+            int previousSlot = sample.previousSelectedSlot();
             input[24] = occupied / (float) HumanActionPacket.INVENTORY_SLOT_COUNT;
-            input[25] = sample.selectedSlot() / 8.0F;
-            input[26] = clamp(sample.inventoryCounts()[sample.selectedSlot()] / 64.0F, 0.0F, 1.0F);
+            input[25] = previousSlot / 8.0F;
+            input[26] = clamp(sample.inventoryCounts()[previousSlot] / 64.0F, 0.0F, 1.0F);
             input[27] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
             input[28] = sample.inventoryChanged() ? 1.0F : 0.0F;
             input[29] = sample.mouseButton() < 0 ? -1.0F : sample.mouseButton() / 2.0F;
             input[30] = clamp(sample.mouseX() / (float) sample.screenWidth(), 0.0F, 1.0F);
             input[31] = clamp(sample.mouseY() / (float) sample.screenHeight(), 0.0F, 1.0F);
             input[32] = clamp(sample.menuSlotCount() / 64.0F, 0.0F, 1.0F);
-            input[33] = sample.inventoryDamage()[sample.selectedSlot()] > 0
-                    ? clamp(sample.inventoryDamage()[sample.selectedSlot()] / 4096.0F, 0.0F, 1.0F)
+            input[33] = sample.inventoryDamage()[previousSlot] > 0
+                    ? clamp(sample.inventoryDamage()[previousSlot] / 4096.0F, 0.0F, 1.0F)
                     : 0.0F;
+
+            String[] itemIds = sample.inventoryItems();
+            int[] counts = sample.inventoryCounts();
+            int[] damages = sample.inventoryDamage();
+            for (int slot = 0; slot < 9; slot++) {
+                encodeHotbarSlot(input, slot, stackFromRegistry(itemIds[slot], counts[slot], damages[slot]));
+            }
         } else if (actor != null) {
             int occupied = 0;
             for (int i = 0; i < actor.getInventory().getContainerSize(); i++) {
                 if (!actor.getInventory().getItem(i).isEmpty()) occupied++;
             }
+            int previousSlot = actor.getInventory().selected;
             input[24] = occupied / (float) HumanActionPacket.INVENTORY_SLOT_COUNT;
-            input[25] = actor.getInventory().selected / 8.0F;
-            ItemStack held = actor.getMainHandItem();
+            input[25] = previousSlot / 8.0F;
+            ItemStack held = actor.getInventory().getItem(previousSlot);
             input[26] = clamp(held.getCount() / 64.0F, 0.0F, 1.0F);
             input[27] = actor.containerMenu.getCarried().isEmpty()
                     ? 0.0F
@@ -397,6 +515,10 @@ public final class HumanBehaviorModel {
             input[33] = held.isDamageableItem()
                     ? clamp((held.getMaxDamage() - held.getDamageValue()) / 4096.0F, 0.0F, 1.0F)
                     : 0.0F;
+
+            for (int slot = 0; slot < 9; slot++) {
+                encodeHotbarSlot(input, slot, actor.getInventory().getItem(slot));
+            }
         }
 
         return input;
@@ -552,6 +674,76 @@ public final class HumanBehaviorModel {
         for (int i = 0; i < this.secondBias.length; i++) this.secondBias[i] = finiteOrZero(buffer.getFloat());
         for (float[] row : this.outputWeights) for (int i = 0; i < row.length; i++) row[i] = finiteOrZero(buffer.getFloat());
         for (int i = 0; i < this.outputBias.length; i++) this.outputBias[i] = finiteOrZero(buffer.getFloat());
+    }
+
+    private int legacyWeightByteCount() {
+        return (FIRST_LAYER_COUNT * BASE_INPUT_COUNT + FIRST_LAYER_COUNT
+                + SECOND_LAYER_COUNT * FIRST_LAYER_COUNT + SECOND_LAYER_COUNT
+                + 13 * SECOND_LAYER_COUNT + 13) * Float.BYTES;
+    }
+
+    private void readLegacyWeights(ByteBuffer buffer) {
+        for (float[] row : this.firstWeights) {
+            for (int input = 0; input < BASE_INPUT_COUNT; input++) {
+                row[input] = finiteOrZero(buffer.getFloat());
+            }
+            for (int input = BASE_INPUT_COUNT; input < INPUT_COUNT; input++) {
+                row[input] = 0.0F;
+            }
+        }
+        for (int i = 0; i < this.firstBias.length; i++) {
+            this.firstBias[i] = finiteOrZero(buffer.getFloat());
+        }
+        for (float[] row : this.secondWeights) {
+            for (int i = 0; i < row.length; i++) {
+                row[i] = finiteOrZero(buffer.getFloat());
+            }
+        }
+        for (int i = 0; i < this.secondBias.length; i++) {
+            this.secondBias[i] = finiteOrZero(buffer.getFloat());
+        }
+        for (int action = 0; action < 13; action++) {
+            for (int source = 0; source < SECOND_LAYER_COUNT; source++) {
+                this.outputWeights[action][source] = finiteOrZero(buffer.getFloat());
+            }
+            this.outputBias[action] = finiteOrZero(buffer.getFloat());
+        }
+        for (int action = 13; action < OUTPUT_COUNT; action++) {
+            java.util.Arrays.fill(this.outputWeights[action], 0.0F);
+            this.outputBias[action] = 0.0F;
+        }
+    }
+
+    private static ItemStack stackFromRegistry(String itemId, int count, int remainingDurability) {
+        if (itemId == null || itemId.isBlank() || count <= 0) return ItemStack.EMPTY;
+        ResourceLocation key = ResourceLocation.tryParse(itemId);
+        if (key == null) return ItemStack.EMPTY;
+        var item = BuiltInRegistries.ITEM.get(key);
+        if (item == Items.AIR) return ItemStack.EMPTY;
+
+        ItemStack stack = new ItemStack(item, Math.max(1, Math.min(64, count)));
+        if (stack.isDamageableItem() && remainingDurability > 0) {
+            int damage = stack.getMaxDamage() - remainingDurability;
+            stack.setDamageValue(Math.max(0, Math.min(stack.getMaxDamage(), damage)));
+        }
+        return stack;
+    }
+
+    private static void encodeHotbarSlot(float[] input, int slot, ItemStack stack) {
+        int offset = HOTBAR_FEATURE_START + slot * HOTBAR_FEATURES_PER_SLOT;
+        input[offset] = stack.isEmpty() ? 0.0F : 1.0F;
+        input[offset + 1] = stack.isEmpty() ? 0.0F : clamp(stack.getCount() / 64.0F, 0.0F, 1.0F);
+        input[offset + 2] = stack.isDamageableItem()
+                ? clamp((stack.getMaxDamage() - stack.getDamageValue()) / 4096.0F, 0.0F, 1.0F)
+                : 0.0F;
+        input[offset + 3] = stack.getItem() instanceof DiggerItem ? 1.0F : 0.0F;
+        input[offset + 4] = stack.getItem() instanceof SwordItem
+                || stack.getItem() instanceof BowItem
+                || stack.getItem() instanceof CrossbowItem
+                || stack.getItem() instanceof TridentItem ? 1.0F : 0.0F;
+        input[offset + 5] = stack.isEdible() ? 1.0F : 0.0F;
+        input[offset + 6] = stack.getItem() instanceof BlockItem ? 1.0F : 0.0F;
+        input[offset + 7] = stack.getItem() instanceof ShieldItem ? 1.0F : 0.0F;
     }
 
     private int weightByteCount() {

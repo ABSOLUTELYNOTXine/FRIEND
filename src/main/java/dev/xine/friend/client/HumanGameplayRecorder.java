@@ -30,6 +30,7 @@ public final class HumanGameplayRecorder {
     private static boolean hasPreviousRotation;
     private static int previousInventoryHash;
     private static boolean hasPreviousInventoryHash;
+    private static int previousSampledSelectedSlot = -1;
     private static int lastMouseButton = -1;
     private static int lastMouseX;
     private static int lastMouseY;
@@ -132,6 +133,7 @@ public final class HumanGameplayRecorder {
                 pitch,
                 yawDelta,
                 pitchDelta,
+                previousSampledSelectedSlot < 0 ? inventory.selected : previousSampledSelectedSlot,
                 inventory.selected,
                 screenMode,
                 minecraft.getWindow().getGuiScaledWidth(),
@@ -147,6 +149,7 @@ public final class HumanGameplayRecorder {
                 itemDamage,
                 inventoryChanged
         ));
+        previousSampledSelectedSlot = inventory.selected;
         jumpPressedSinceLastSample = false;
     }
 
@@ -170,6 +173,7 @@ public final class HumanGameplayRecorder {
     private static void reset() {
         hasPreviousRotation = false;
         hasPreviousInventoryHash = false;
+        previousSampledSelectedSlot = -1;
         jumpPressedSinceLastSample = false;
         lastMouseButton = -1;
         lastMouseTick = Long.MIN_VALUE;

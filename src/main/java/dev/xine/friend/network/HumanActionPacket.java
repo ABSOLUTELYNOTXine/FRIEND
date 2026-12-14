@@ -25,6 +25,7 @@ public final class HumanActionPacket {
     private final float pitch;
     private final float yawDelta;
     private final float pitchDelta;
+    private final int previousSelectedSlot;
     private final int selectedSlot;
     private final int screenMode;
     private final int screenWidth;
@@ -54,6 +55,7 @@ public final class HumanActionPacket {
             float pitch,
             float yawDelta,
             float pitchDelta,
+            int previousSelectedSlot,
             int selectedSlot,
             int screenMode,
             int screenWidth,
@@ -82,6 +84,7 @@ public final class HumanActionPacket {
         this.pitch = Math.max(-90.0F, Math.min(90.0F, pitch));
         this.yawDelta = Math.max(-180.0F, Math.min(180.0F, yawDelta));
         this.pitchDelta = Math.max(-90.0F, Math.min(90.0F, pitchDelta));
+        this.previousSelectedSlot = Math.max(0, Math.min(8, previousSelectedSlot));
         this.selectedSlot = Math.max(0, Math.min(8, selectedSlot));
         this.screenMode = screenMode >= GAME && screenMode <= OTHER_SCREEN ? screenMode : OTHER_SCREEN;
         this.screenWidth = Math.max(1, screenWidth);
@@ -112,6 +115,7 @@ public final class HumanActionPacket {
         buffer.writeFloat(this.pitch);
         buffer.writeFloat(this.yawDelta);
         buffer.writeFloat(this.pitchDelta);
+        buffer.writeByte(this.previousSelectedSlot);
         buffer.writeByte(this.selectedSlot);
         buffer.writeByte(this.screenMode);
         buffer.writeVarInt(this.screenWidth);
@@ -144,6 +148,7 @@ public final class HumanActionPacket {
         float pitch = buffer.readFloat();
         float yawDelta = buffer.readFloat();
         float pitchDelta = buffer.readFloat();
+        int previousSelectedSlot = buffer.readUnsignedByte();
         int selectedSlot = buffer.readUnsignedByte();
         int screenMode = buffer.readUnsignedByte();
         int screenWidth = buffer.readVarInt();
@@ -166,7 +171,7 @@ public final class HumanActionPacket {
 
         return new HumanActionPacket(
                 sequence, clientTick, forward, strafe, jump, sneak, sprint, attack, use,
-                yaw, pitch, yawDelta, pitchDelta, selectedSlot, screenMode,
+                yaw, pitch, yawDelta, pitchDelta, previousSelectedSlot, selectedSlot, screenMode,
                 screenWidth, screenHeight, mouseButton, mouseX, mouseY,
                 carriedCount, carriedItem, menuSlotCount,
                 inventoryItems, inventoryCounts, inventoryDamage, inventoryChanged
@@ -186,6 +191,7 @@ public final class HumanActionPacket {
     public float pitch() { return this.pitch; }
     public float yawDelta() { return this.yawDelta; }
     public float pitchDelta() { return this.pitchDelta; }
+    public int previousSelectedSlot() { return this.previousSelectedSlot; }
     public int selectedSlot() { return this.selectedSlot; }
     public int screenMode() { return this.screenMode; }
     public int screenWidth() { return this.screenWidth; }

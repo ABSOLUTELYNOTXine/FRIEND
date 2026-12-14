@@ -63,6 +63,8 @@ public final class TrainingCommandHandler {
                 ? " trained=" + friend.getFriendBrain().learnedDemonstrationCount()
                 + " gameplay=" + friend.getFriendBrain().learnedGameplaySampleCount()
                 + " inventory=" + friend.getFriendBrain().learnedInventorySampleCount()
+                + " hotbar=" + friend.getFriendBrain().learnedHotbarSampleCount()
+                + " switches=" + friend.getFriendBrain().learnedHotbarSwitchSampleCount()
                 + " loss=" + friend.getFriendBrain().learnedTrainingLoss()
                 + " policy=" + (friend.getFriendBrain().externalPolicyLoaded() ? "offline" : "online")
                 + " worldSkills={" + friend.getFriendBrain().worldSkillSummary() + "}"
