@@ -7,6 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.DiggerItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.util.Mth;
+import dev.xine.friend.network.HumanActionPacket;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -253,10 +254,10 @@ public final class TemporalPolicy {
         tag.putByteArray("ActionCovariance", pack(this.actionCovariance));
         tag.putByteArray("PredictionWeights", pack(this.predictionWeights));
         tag.putByteArray("PredictionCovariance", pack(this.predictionCovariance));
-        tag.putFloatArray("AgentFast", this.agentFast);
-        tag.putFloatArray("AgentSlow", this.agentSlow);
-        tag.putFloatArray("DemonstrationFast", this.demonstrationFast);
-        tag.putFloatArray("DemonstrationSlow", this.demonstrationSlow);
+        tag.putByteArray("AgentFast", packVector(this.agentFast));
+        tag.putByteArray("AgentSlow", packVector(this.agentSlow));
+        tag.putByteArray("DemonstrationFast", packVector(this.demonstrationFast));
+        tag.putByteArray("DemonstrationSlow", packVector(this.demonstrationSlow));
         return tag;
     }
 
@@ -266,10 +267,10 @@ public final class TemporalPolicy {
         read(tag.getByteArray("ActionCovariance"), this.actionCovariance);
         read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
         read(tag.getByteArray("PredictionCovariance"), this.predictionCovariance);
-        copy(tag.getFloatArray("AgentFast"), this.agentFast);
-        copy(tag.getFloatArray("AgentSlow"), this.agentSlow);
-        copy(tag.getFloatArray("DemonstrationFast"), this.demonstrationFast);
-        copy(tag.getFloatArray("DemonstrationSlow"), this.demonstrationSlow);
+        readVector(tag.getByteArray("AgentFast"), this.agentFast);
+        readVector(tag.getByteArray("AgentSlow"), this.agentSlow);
+        readVector(tag.getByteArray("DemonstrationFast"), this.demonstrationFast);
+        readVector(tag.getByteArray("DemonstrationSlow"), this.demonstrationSlow);
         this.actionSamples = Math.max(0L, tag.getLong("ActionSamples"));
         this.gameplaySamples = Math.max(0L, tag.getLong("GameplaySamples"));
         this.interfaceSamples = Math.max(0L, tag.getLong("InterfaceSamples"));
@@ -706,6 +707,18 @@ public final class TemporalPolicy {
         for (float[] row : matrix) {
             for (int i = 0; i < row.length; i++) row[i] = finite(buffer.getFloat());
         }
+    }
+
+    private static byte[] packVector(float[] values) {
+        ByteBuffer buffer = ByteBuffer.allocate(values.length * Float.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        for (float value : values) buffer.putFloat(finite(value));
+        return buffer.array();
+    }
+
+    private static void readVector(byte[] bytes, float[] target) {
+        if (bytes == null || bytes.length != target.length * Float.BYTES) return;
+        ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < target.length; i++) target[i] = finite(buffer.getFloat());
     }
 
     private static void copy(float[] source, float[] target) {
