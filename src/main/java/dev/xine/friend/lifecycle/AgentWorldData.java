@@ -123,6 +123,10 @@ public final class AgentWorldData extends SavedData {
         this.setDirty();
     }
 
+    public CompoundTag copyPendingRespawnSnapshot() {
+        return this.pendingRespawnSnapshot.copy();
+    }
+
     public CompoundTag consumeRespawnSnapshot() {
         CompoundTag snapshot = this.pendingRespawnSnapshot.copy();
         this.pendingRespawnSnapshot = new CompoundTag();
