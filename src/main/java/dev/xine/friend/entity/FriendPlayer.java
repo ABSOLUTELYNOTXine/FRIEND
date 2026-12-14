@@ -19,6 +19,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -53,6 +61,10 @@ public final class FriendPlayer extends ServerPlayer {
     private long lastDeferredMovementTick = Long.MIN_VALUE;
     private float pendingForwardInput;
     private float pendingStrafeInput;
+    private BlockPos activeMiningTarget;
+    private float activeMiningProgress;
+    private long lastMiningSwingTick = Long.MIN_VALUE;
+    private long lastUseActionTick = Long.MIN_VALUE;
 
     public FriendPlayer(MinecraftServer server, ServerLevel level, com.mojang.authlib.GameProfile profile) {
         super(server, level, profile);
@@ -377,6 +389,7 @@ public final class FriendPlayer extends ServerPlayer {
             this.jumpWasPressed = input.jump();
 
             super.aiStep();
+            this.applyLearnedActions(input, serverLevel);
 
             if (sprintAllowed && this.canSprint() && !this.isInWater()
                     && !this.isUsingItem() && !input.sneak() && !this.isSprinting()) {
@@ -390,6 +403,129 @@ public final class FriendPlayer extends ServerPlayer {
         if (!this.level().isClientSide) {
             this.setYBodyRot(this.getYRot());
         }
+    }
+
+    private void applyLearnedActions(InputFrame input, ServerLevel level) {
+        if (input.attack()) {
+            this.applyLearnedAttack(level);
+        } else {
+            this.resetLearnedMining(level);
+        }
+
+        if (input.use() && !this.isUsingItem()
+                && (this.lastUseActionTick == Long.MIN_VALUE
+                || level.getGameTime() - this.lastUseActionTick >= 4L)) {
+            this.applyLearnedUse(level);
+            this.lastUseActionTick = level.getGameTime();
+        }
+    }
+
+    private void applyLearnedAttack(ServerLevel level) {
+        Vec3 eye = this.getEyePosition();
+        Vec3 look = this.getLookAngle();
+        Vec3 end = eye.add(look.scale(5.0D));
+        HitResult blockHit = level.clip(new ClipContext(
+                eye,
+                end,
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE,
+                this
+        ));
+        double reachSquared = blockHit.getType() == HitResult.Type.BLOCK
+                ? eye.distanceToSqr(blockHit.getLocation())
+                : 25.0D;
+        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+                this,
+                eye,
+                end,
+                this.getBoundingBox().expandTowards(look.scale(5.0D)).inflate(1.0D),
+                candidate -> candidate != this && candidate.isPickable() && !candidate.isSpectator(),
+                reachSquared
+        );
+
+        if (entityHit != null
+                && (blockHit.getType() != HitResult.Type.BLOCK
+                || eye.distanceToSqr(entityHit.getLocation()) < eye.distanceToSqr(blockHit.getLocation()))) {
+            this.resetLearnedMining(level);
+            if (this.getAttackStrengthScale(0.5F) >= 0.95F) {
+                Entity target = entityHit.getEntity();
+                this.swing(InteractionHand.MAIN_HAND);
+                this.gameMode.attack(this, target);
+            }
+            return;
+        }
+
+        if (!(blockHit instanceof BlockHitResult block)
+                || block.getType() != HitResult.Type.BLOCK) {
+            this.resetLearnedMining(level);
+            return;
+        }
+
+        BlockPos position = block.getBlockPos();
+        BlockState state = level.getBlockState(position);
+        if (state.isAir() || state.getDestroySpeed(level, position) < 0.0F) {
+            this.resetLearnedMining(level);
+            return;
+        }
+
+        if (!position.equals(this.activeMiningTarget)) {
+            this.resetLearnedMining(level);
+            this.activeMiningTarget = position.immutable();
+        }
+
+        if (this.lastMiningSwingTick == Long.MIN_VALUE
+                || level.getGameTime() - this.lastMiningSwingTick >= 5L) {
+            this.swing(InteractionHand.MAIN_HAND);
+            this.lastMiningSwingTick = level.getGameTime();
+        }
+
+        float progress = state.getDestroyProgress(this, level, position);
+        if (!Float.isFinite(progress) || progress <= 0.0F) return;
+        this.activeMiningProgress = Math.min(1.0F, this.activeMiningProgress + progress);
+        level.destroyBlockProgress(this.getId(), position,
+                Math.max(0, Math.min(9, (int) (this.activeMiningProgress * 10.0F))));
+
+        if (this.activeMiningProgress >= 1.0F) {
+            this.gameMode.destroyBlock(position);
+            level.destroyBlockProgress(this.getId(), position, -1);
+            this.activeMiningTarget = null;
+            this.activeMiningProgress = 0.0F;
+        }
+    }
+
+    private void applyLearnedUse(ServerLevel level) {
+        Vec3 eye = this.getEyePosition();
+        Vec3 end = eye.add(this.getLookAngle().scale(5.0D));
+        HitResult hit = level.clip(new ClipContext(
+                eye,
+                end,
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.ANY,
+                this
+        ));
+        ItemStack held = this.getMainHandItem();
+        if (hit instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
+            InteractionResult result = this.gameMode.useItemOn(
+                    this,
+                    level,
+                    held,
+                    InteractionHand.MAIN_HAND,
+                    blockHit
+            );
+            if (result.consumesAction()) return;
+        }
+        if (!held.isEmpty()) {
+            this.gameMode.useItem(this, level, held, InteractionHand.MAIN_HAND);
+        }
+    }
+
+    private void resetLearnedMining(ServerLevel level) {
+        if (this.activeMiningTarget != null) {
+            level.destroyBlockProgress(this.getId(), this.activeMiningTarget, -1);
+        }
+        this.activeMiningTarget = null;
+        this.activeMiningProgress = 0.0F;
+        this.lastMiningSwingTick = Long.MIN_VALUE;
     }
 
     public void traceDiagnostics(long serverTick) {
