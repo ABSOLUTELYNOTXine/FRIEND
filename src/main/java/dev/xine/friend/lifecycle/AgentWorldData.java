@@ -146,6 +146,12 @@ public final class AgentWorldData extends SavedData {
         }
     }
 
+    public void assignTrainingOwner(UUID playerId) {
+        if (playerId == null || playerId.equals(this.trainingOwnerId)) return;
+        this.trainingOwnerId = playerId;
+        this.setDirty();
+    }
+
     public boolean isTrainingEnabled() {
         return this.trainingEnabled;
     }
