@@ -24,7 +24,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = FriendMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -37,6 +39,7 @@ public final class HumanTrainingManager {
     private static final Map<UUID, Integer> LAST_SEQUENCE = new HashMap<>();
     private static final Map<UUID, Long> LAST_ACCEPTED_TICK = new HashMap<>();
     private static final Map<UUID, ArchiveWriter> ARCHIVES = new HashMap<>();
+    private static final Map<UUID, PendingExperience> PENDING_EXPERIENCES = new HashMap<>();
 
     public static void accept(ServerPlayer sender, HumanActionPacket sample) {
         MinecraftServer server = sender.getServer();
@@ -67,7 +70,25 @@ public final class HumanTrainingManager {
             );
             friend.learnFromHuman(perception, sample, sender);
             worldData.recordTrainingSample();
-            writeArchive(server, sender, sample, perception.diagnosticsJson(), serverTick, friend);
+
+            String trainingExample = sample.screenMode() == HumanActionPacket.GAME
+                    || sample.screenMode() == HumanActionPacket.INVENTORY
+                    || sample.screenMode() == HumanActionPacket.CONTAINER
+                    ? friend.getFriendBrain().latestTrainingExampleJson()
+                    : "{}";
+            PendingExperience current = new PendingExperience(
+                    serverTick,
+                    sample.clientTick(),
+                    sender.getGameProfile().getName(),
+                    perception.frame().self().dimension(),
+                    perception.diagnosticsJson(),
+                    sample,
+                    trainingExample,
+                    friend.getFriendBrain().learnedDemonstrationCount(),
+                    friend.getFriendBrain().learnedTrainingLoss()
+            );
+            recordTransition(server, sender.getUUID(), current);
+
             long trained = friend.getFriendBrain().learnedDemonstrationCount();
             if (trained > 0L && trained % 100L == 0L) {
                 LOGGER.info(
@@ -86,43 +107,94 @@ public final class HumanTrainingManager {
         }
     }
 
-    private static void writeArchive(
+    private static void recordTransition(
             MinecraftServer server,
-            ServerPlayer sender,
-            HumanActionPacket sample,
-            String perceptionJson,
-            long serverTick,
-            FriendPlayer friend
+            UUID ownerId,
+            PendingExperience current
     ) {
-        try {
-            ArchiveWriter archive = ARCHIVES.get(sender.getUUID());
-            if (archive == null || archive.bytesWritten >= MAX_SESSION_BYTES) {
-                if (archive != null) archive.close();
-                archive = openArchive(server, sender.getUUID());
-                ARCHIVES.put(sender.getUUID(), archive);
-            }
+        PendingExperience previous = PENDING_EXPERIENCES.put(ownerId, current);
+        if (previous == null) return;
 
-            TrainingArchiveRecord record = new TrainingArchiveRecord(
-                    serverTick,
-                    sender.getGameProfile().getName(),
-                    perceptionJson,
-                    sample,
-                    friend.getFriendBrain().latestTrainingExampleJson(),
-                    friend.getFriendBrain().learnedDemonstrationCount(),
-                    friend.getFriendBrain().learnedTrainingLoss()
-            );
-            String json = GSON.toJson(record);
-            archive.writer.write(json);
-            archive.writer.newLine();
-            archive.bytesWritten += json.getBytes(StandardCharsets.UTF_8).length + 1L;
-            archive.pendingFlush++;
-            if (archive.pendingFlush >= 20) {
-                archive.writer.flush();
-                archive.pendingFlush = 0;
-            }
+        long serverTickDelta = current.serverTick() - previous.serverTick();
+        long clientTickDelta = current.clientTick() - previous.clientTick();
+        boolean continuous = serverTickDelta >= 1L
+                && serverTickDelta <= 2L
+                && clientTickDelta >= 1L
+                && clientTickDelta <= 2L
+                && previous.dimension().equals(current.dimension());
+
+        TrainingArchiveRecord record = new TrainingArchiveRecord(
+                2,
+                previous.serverTick(),
+                previous.playerName(),
+                previous.perception(),
+                previous.action(),
+                current.perception(),
+                current.action(),
+                serverTickDelta,
+                clientTickDelta,
+                continuous,
+                previous.trainingExample(),
+                previous.trainedSamples(),
+                previous.trainingLoss()
+        );
+
+        try {
+            writeArchiveRecord(server, ownerId, record);
         } catch (IOException exception) {
             LOGGER.error("[FRIEND_TRAINING_ARCHIVE_ERROR] owner={} message={}",
-                    sender.getGameProfile().getName(), exception.getMessage(), exception);
+                    ownerId, exception.getMessage(), exception);
+        }
+    }
+
+    private static void finishPendingExperience(MinecraftServer server, UUID ownerId) {
+        PendingExperience pending = PENDING_EXPERIENCES.remove(ownerId);
+        if (pending == null || server == null) return;
+
+        TrainingArchiveRecord record = new TrainingArchiveRecord(
+                2,
+                pending.serverTick(),
+                pending.playerName(),
+                pending.perception(),
+                pending.action(),
+                null,
+                null,
+                0L,
+                0L,
+                false,
+                pending.trainingExample(),
+                pending.trainedSamples(),
+                pending.trainingLoss()
+        );
+
+        try {
+            writeArchiveRecord(server, ownerId, record);
+        } catch (IOException exception) {
+            LOGGER.error("[FRIEND_TRAINING_ARCHIVE_ERROR] owner={} message={}",
+                    ownerId, exception.getMessage(), exception);
+        }
+    }
+
+    private static void writeArchiveRecord(
+            MinecraftServer server,
+            UUID ownerId,
+            TrainingArchiveRecord record
+    ) throws IOException {
+        ArchiveWriter archive = ARCHIVES.get(ownerId);
+        if (archive == null || archive.bytesWritten >= MAX_SESSION_BYTES) {
+            if (archive != null) archive.close();
+            archive = openArchive(server, ownerId);
+            ARCHIVES.put(ownerId, archive);
+        }
+
+        String json = GSON.toJson(record);
+        archive.writer.write(json);
+        archive.writer.newLine();
+        archive.bytesWritten += json.getBytes(StandardCharsets.UTF_8).length + 1L;
+        archive.pendingFlush++;
+        if (archive.pendingFlush >= 20) {
+            archive.writer.flush();
+            archive.pendingFlush = 0;
         }
     }
 
@@ -146,6 +218,8 @@ public final class HumanTrainingManager {
     @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        MinecraftServer server = player.getServer();
+        finishPendingExperience(server, player.getUUID());
         closeArchive(player.getUUID());
         LAST_SEQUENCE.remove(player.getUUID());
         LAST_ACCEPTED_TICK.remove(player.getUUID());
@@ -153,7 +227,10 @@ public final class HumanTrainingManager {
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
-        for (UUID ownerId : ARCHIVES.keySet().toArray(UUID[]::new)) {
+        Set<UUID> ownerIds = new HashSet<>(ARCHIVES.keySet());
+        ownerIds.addAll(PENDING_EXPERIENCES.keySet());
+        for (UUID ownerId : ownerIds) {
+            finishPendingExperience(event.getServer(), ownerId);
             closeArchive(ownerId);
         }
         LAST_SEQUENCE.clear();
@@ -172,11 +249,30 @@ public final class HumanTrainingManager {
         }
     }
 
+    private record PendingExperience(
+            long serverTick,
+            long clientTick,
+            String playerName,
+            String dimension,
+            String perception,
+            HumanActionPacket action,
+            String trainingExample,
+            long trainedSamples,
+            float trainingLoss
+    ) {
+    }
+
     private record TrainingArchiveRecord(
+            int formatVersion,
             long serverTick,
             String playerName,
             String perception,
             HumanActionPacket action,
+            String nextPerception,
+            HumanActionPacket nextAction,
+            long serverTickDelta,
+            long clientTickDelta,
+            boolean transitionValid,
             String trainingExample,
             long trainedSamples,
             float trainingLoss
