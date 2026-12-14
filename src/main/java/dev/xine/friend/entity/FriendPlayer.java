@@ -170,9 +170,12 @@ public final class FriendPlayer extends ServerPlayer {
 
     @Override
     public void die(DamageSource source) {
-        boolean firstDeath = this.isAlive();
+        if (this.respawnScheduled) {
+            super.die(source);
+            return;
+        }
         super.die(source);
-        if (!firstDeath || this.respawnScheduled) {
+        if (this.getHealth() > 0.0F) {
             return;
         }
 
