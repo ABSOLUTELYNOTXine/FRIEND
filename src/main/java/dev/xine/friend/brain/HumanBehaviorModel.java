@@ -17,7 +17,7 @@ public final class HumanBehaviorModel {
     public static final int FIRST_LAYER_COUNT = 64;
     public static final int SECOND_LAYER_COUNT = 64;
     public static final int OUTPUT_COUNT = 13;
-    public static final long MIN_SAMPLES_FOR_INFLUENCE = 2500L;
+    public static final long MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE = 2500L;
     private static final int REPLAY_CAPACITY = 512;
     private static final float LEARNING_RATE = 0.00045F;
     private static final float MAX_GRADIENT = 1.5F;
@@ -128,7 +128,7 @@ public final class HumanBehaviorModel {
             boolean exploring
     ) {
         if (!exploring || !command.hasMovementTarget()
-                || this.trainingSamples < MIN_SAMPLES_FOR_INFLUENCE) {
+                || this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE) {
             return command;
         }
 
@@ -213,7 +213,7 @@ public final class HumanBehaviorModel {
                 + ",\"replaySize\":" + this.replay.size()
                 + ",\"lastLoss\":" + this.lastLoss
                 + ",\"averageLoss\":" + this.averageLoss
-                + ",\"inferenceEnabled\":" + (this.trainingSamples >= MIN_SAMPLES_FOR_INFLUENCE)
+                + ",\"inferenceEnabled\":" + (this.gameplaySamples >= MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE)
                 + "}";
     }
 
