@@ -3,6 +3,15 @@ package dev.xine.friend.brain;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -22,6 +31,8 @@ public final class WorldSkillMemory {
     private final Map<String, Integer> craftedItems = new HashMap<>();
     private final Map<String, Integer> smeltedItems = new HashMap<>();
     private final Map<String, Integer> pickedItems = new HashMap<>();
+    private final Map<String, String> placementItems = new HashMap<>();
+    private final Map<String, Map<String, Integer>> dropsByBlock = new HashMap<>();
     private final Map<String, Map<String, Integer>> toolsByBlock = new HashMap<>();
     private final Map<String, RecipeExperience> recipes = new HashMap<>();
     private final Map<String, Integer> transitions = new HashMap<>();
@@ -31,11 +42,22 @@ public final class WorldSkillMemory {
     private String previousAction = "";
     private long previousActionTick = Long.MIN_VALUE;
     private long totalActions;
+    private String pendingDropBlock = "";
+    private long pendingDropTick = Long.MIN_VALUE;
+    private int pendingDropX;
+    private int pendingDropY;
+    private int pendingDropZ;
+    private long lastAutocraftTick = Long.MIN_VALUE;
 
     public void recordBlockBreak(String blockId, String toolId, long tick, int x, int y, int z) {
         String block = normalize(blockId);
         String tool = normalize(toolId);
         increment(this.blockBreaks, block);
+        this.pendingDropBlock = block;
+        this.pendingDropTick = tick;
+        this.pendingDropX = x;
+        this.pendingDropY = y;
+        this.pendingDropZ = z;
         if (!tool.isEmpty()) {
             increment(this.toolsByBlock.computeIfAbsent(block, ignored -> new HashMap<>()), tool);
         }
@@ -46,6 +68,7 @@ public final class WorldSkillMemory {
         String block = normalize(blockId);
         String item = normalize(itemId);
         increment(this.blockPlaces, block);
+        if (!item.isEmpty()) this.placementItems.put(block, item);
         this.recentPlacements.addLast(new PlacementExperience(block, x, y, z, tick));
         while (this.recentPlacements.size() > MAX_PLACEMENTS) this.recentPlacements.removeFirst();
         this.record("PLACE", block, item, "placed", tick, x, y, z);
@@ -88,6 +111,15 @@ public final class WorldSkillMemory {
     public void recordPickup(String itemId, int count, long tick, int x, int y, int z) {
         String item = normalize(itemId);
         increment(this.pickedItems, item);
+        int dx = x - this.pendingDropX;
+        int dy = y - this.pendingDropY;
+        int dz = z - this.pendingDropZ;
+        if (!this.pendingDropBlock.isEmpty()
+                && tick >= this.pendingDropTick
+                && tick - this.pendingDropTick <= 120L
+                && dx * dx + dy * dy + dz * dz <= 100) {
+            increment(this.dropsByBlock.computeIfAbsent(this.pendingDropBlock, ignored -> new HashMap<>()), item);
+        }
         this.record("PICKUP", item, "", "x" + Math.max(1, count), tick, x, y, z);
     }
 
@@ -109,6 +141,131 @@ public final class WorldSkillMemory {
 
     public int observedBreakCount(String blockId) {
         return this.blockBreaks.getOrDefault(normalize(blockId), 0);
+    }
+
+    public List<String> knownMinedBlockIds() {
+        return this.blockBreaks.keySet().stream()
+                .sorted(Comparator.comparingInt((String id) -> this.blockBreaks.getOrDefault(id, 0)).reversed())
+                .toList();
+    }
+
+    public String itemForPlacedBlock(String blockId) {
+        String item = this.placementItems.get(normalize(blockId));
+        return item == null || item.isBlank() ? normalize(blockId) : item;
+    }
+
+    public boolean wasRecentlyPlacedAt(long packedPosition) {
+        return this.recentPlacements.stream().anyMatch(placement ->
+                BlockPos.asLong(placement.x(), placement.y(), placement.z()) == packedPosition
+        );
+    }
+
+    public List<BlueprintBlock> latestBlueprint() {
+        if (this.recentPlacements.size() < 8) return List.of();
+        PlacementExperience anchor = this.recentPlacements.getLast();
+        Map<Long, PlacementExperience> unique = new HashMap<>();
+        for (PlacementExperience placement : this.recentPlacements) {
+            int dx = placement.x() - anchor.x();
+            int dy = placement.y() - anchor.y();
+            int dz = placement.z() - anchor.z();
+            if (anchor.tick() - placement.tick() > 12000L
+                    || Math.abs(dx) > 10 || Math.abs(dy) > 6 || Math.abs(dz) > 10) {
+                continue;
+            }
+            unique.put(BlockPos.asLong(placement.x(), placement.y(), placement.z()), placement);
+        }
+        if (unique.size() < 8) return List.of();
+        int minX = unique.values().stream().mapToInt(PlacementExperience::x).min().orElse(anchor.x());
+        int minY = unique.values().stream().mapToInt(PlacementExperience::y).min().orElse(anchor.y());
+        int minZ = unique.values().stream().mapToInt(PlacementExperience::z).min().orElse(anchor.z());
+        int maxX = unique.values().stream().mapToInt(PlacementExperience::x).max().orElse(minX);
+        int maxY = unique.values().stream().mapToInt(PlacementExperience::y).max().orElse(minY);
+        int maxZ = unique.values().stream().mapToInt(PlacementExperience::z).max().orElse(minZ);
+        if (maxX - minX > 12 || maxY - minY > 8 || maxZ - minZ > 12) return List.of();
+        return unique.values().stream()
+                .map(placement -> new BlueprintBlock(
+                        placement.blockId(),
+                        placement.x() - minX,
+                        placement.y() - minY,
+                        placement.z() - minZ
+                ))
+                .sorted(Comparator.comparingInt(BlueprintBlock::dy)
+                        .thenComparingInt(BlueprintBlock::dz)
+                        .thenComparingInt(BlueprintBlock::dx))
+                .toList();
+    }
+
+    public boolean craftOneAffordableRecipe(ServerPlayer actor, long tick) {
+        if (this.lastAutocraftTick != Long.MIN_VALUE && tick - this.lastAutocraftTick < 80L) return false;
+        boolean hasCraftingTable = hasNearbyCraftingTable(actor);
+        List<Map.Entry<String, RecipeExperience>> candidates = this.recipes.entrySet().stream()
+                .sorted(Comparator.comparingInt(entry -> countItem(actor, entry.getKey())))
+                .toList();
+        for (Map.Entry<String, RecipeExperience> candidate : candidates) {
+            String outputId = candidate.getKey();
+            RecipeExperience recipe = candidate.getValue();
+            Item output = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(outputId));
+            if (output == Items.AIR) continue;
+            if (recipe.gridSize() > 4 && !hasCraftingTable) continue;
+            int currentOutput = countItem(actor, outputId);
+            int desiredOutput = Math.max(4, recipe.outputCount() * 4);
+            if (currentOutput >= desiredOutput) continue;
+            boolean affordable = true;
+            for (Map.Entry<String, Integer> ingredient : recipe.ingredients().entrySet()) {
+                if (countItem(actor, ingredient.getKey()) < ingredient.getValue()) {
+                    affordable = false;
+                    break;
+                }
+            }
+            if (!affordable) continue;
+            if (actor.getInventory().getFreeSlot() < 0 && currentOutput == 0) continue;
+            for (Map.Entry<String, Integer> ingredient : recipe.ingredients().entrySet()) {
+                consumeItem(actor, ingredient.getKey(), ingredient.getValue());
+            }
+            actor.getInventory().add(new ItemStack(output, recipe.outputCount()));
+            actor.getInventory().setChanged();
+            actor.inventoryMenu.broadcastChanges();
+            this.lastAutocraftTick = tick;
+            return true;
+        }
+        return false;
+    }
+
+    private static int countItem(ServerPlayer actor, String itemId) {
+        int count = 0;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (!stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(itemId)) {
+                count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
+    private static void consumeItem(ServerPlayer actor, String itemId, int amount) {
+        int remaining = amount;
+        for (int slot = 0; slot < 36 && remaining > 0; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (stack.isEmpty() || !BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(itemId)) continue;
+            int removed = Math.min(remaining, stack.getCount());
+            stack.shrink(removed);
+            remaining -= removed;
+            if (stack.isEmpty()) actor.getInventory().setItem(slot, ItemStack.EMPTY);
+        }
+    }
+
+    private static boolean hasNearbyCraftingTable(ServerPlayer actor) {
+        BlockPos center = actor.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(
+                center.offset(-3, -2, -3),
+                center.offset(3, 2, 3)
+        )) {
+            if (actor.level().getBlockState(pos).is(Blocks.CRAFTING_TABLE)) return true;
+        }
+        return false;
+    }
+
+    public record BlueprintBlock(String blockId, int dx, int dy, int dz) {
     }
 
     public int observedPlaceCount(String blockId) {
@@ -150,6 +307,19 @@ public final class WorldSkillMemory {
         root.put("SmeltedItems", writeCounts(this.smeltedItems));
         root.put("PickedItems", writeCounts(this.pickedItems));
         root.put("Transitions", writeCounts(this.transitions));
+        CompoundTag placementItemTag = new CompoundTag();
+        this.placementItems.forEach(placementItemTag::putString);
+        root.put("PlacementItems", placementItemTag);
+        root.putString("PendingDropBlock", this.pendingDropBlock);
+        root.putLong("PendingDropTick", this.pendingDropTick);
+        root.putInt("PendingDropX", this.pendingDropX);
+        root.putInt("PendingDropY", this.pendingDropY);
+        root.putInt("PendingDropZ", this.pendingDropZ);
+        root.putLong("LastAutocraftTick", this.lastAutocraftTick);
+
+        CompoundTag drops = new CompoundTag();
+        this.dropsByBlock.forEach((block, items) -> drops.put(block, writeCounts(items)));
+        root.put("DropsByBlock", drops);
 
         CompoundTag tools = new CompoundTag();
         this.toolsByBlock.forEach((block, choices) -> tools.put(block, writeCounts(choices)));
@@ -206,6 +376,24 @@ public final class WorldSkillMemory {
         readCounts(root.getCompound("SmeltedItems"), this.smeltedItems);
         readCounts(root.getCompound("PickedItems"), this.pickedItems);
         readCounts(root.getCompound("Transitions"), this.transitions);
+        this.placementItems.clear();
+        CompoundTag placementItemTag = root.getCompound("PlacementItems");
+        for (String block : placementItemTag.getAllKeys()) {
+            this.placementItems.put(block, placementItemTag.getString(block));
+        }
+        this.pendingDropBlock = root.getString("PendingDropBlock");
+        this.pendingDropTick = root.getLong("PendingDropTick");
+        this.pendingDropX = root.getInt("PendingDropX");
+        this.pendingDropY = root.getInt("PendingDropY");
+        this.pendingDropZ = root.getInt("PendingDropZ");
+        this.lastAutocraftTick = root.getLong("LastAutocraftTick");
+        this.dropsByBlock.clear();
+        CompoundTag drops = root.getCompound("DropsByBlock");
+        for (String block : drops.getAllKeys()) {
+            Map<String, Integer> items = new HashMap<>();
+            readCounts(drops.getCompound(block), items);
+            this.dropsByBlock.put(block, items);
+        }
 
         this.toolsByBlock.clear();
         CompoundTag tools = root.getCompound("ToolsByBlock");
