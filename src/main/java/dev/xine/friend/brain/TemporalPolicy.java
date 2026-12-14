@@ -17,14 +17,14 @@ import java.util.List;
 import java.util.SplittableRandom;
 
 public final class TemporalPolicy {
-    private static final int FEATURE_COUNT = 344;
+    private static final int FEATURE_COUNT = 368;
     private static final int FAST_SIZE = 64;
     private static final int SLOW_SIZE = 32;
     private static final int READOUT_SIZE = FAST_SIZE + SLOW_SIZE + 1;
     private static final int ACTION_COUNT = 30;
     private static final int TRANSITION_READOUT_SIZE = READOUT_SIZE + ACTION_COUNT;
     private static final int MAX_ENTITIES = 7;
-    private static final int MAX_BLOCKS = 4;
+    private static final int MAX_BLOCKS = 8;
     private static final float FORGETTING_FACTOR = 0.9975F;
     private static final float INITIAL_COVARIANCE = 18.0F;
     private static final int MIN_ACTION_SAMPLES = 128;
@@ -251,7 +251,7 @@ public final class TemporalPolicy {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 4);
+        tag.putInt("Version", 5);
         tag.putLong("ActionSamples", this.actionSamples);
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InterfaceSamples", this.interfaceSamples);
@@ -280,19 +280,21 @@ public final class TemporalPolicy {
     public void loadState(CompoundTag tag) {
         if (tag == null) return;
         int version = tag.getInt("Version");
-        if (version != 3 && version != 4) return;
+        if (version < 3 || version > 5) return;
         read(tag.getByteArray("ActionWeights"), this.actionWeights);
         read(tag.getByteArray("ActionCovariance"), this.actionCovariance);
         if (version >= 4) {
-            read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
-            read(tag.getByteArray("PredictionCovariance"), this.predictionCovariance);
-            read(tag.getByteArray("FastInputWeights"), this.fastInput);
             read(tag.getByteArray("FastRecurrentWeights"), this.fastRecurrent);
             read(tag.getByteArray("FastSlowWeights"), this.fastSlow);
             readVector(tag.getByteArray("FastBias"), this.fastBias);
-            read(tag.getByteArray("SlowInputWeights"), this.slowInput);
             read(tag.getByteArray("SlowRecurrentWeights"), this.slowRecurrent);
             readVector(tag.getByteArray("SlowBias"), this.slowBias);
+        }
+        if (version >= 5) {
+            read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
+            read(tag.getByteArray("PredictionCovariance"), this.predictionCovariance);
+            read(tag.getByteArray("FastInputWeights"), this.fastInput);
+            read(tag.getByteArray("SlowInputWeights"), this.slowInput);
         }
         readVector(tag.getByteArray("AgentFast"), this.agentFast);
         readVector(tag.getByteArray("AgentSlow"), this.agentSlow);
@@ -301,9 +303,9 @@ public final class TemporalPolicy {
         this.actionSamples = Math.max(0L, tag.getLong("ActionSamples"));
         this.gameplaySamples = Math.max(0L, tag.getLong("GameplaySamples"));
         this.interfaceSamples = Math.max(0L, tag.getLong("InterfaceSamples"));
-        this.transitionSamples = version >= 4
+        this.transitionSamples = version >= 5
                 ? Math.max(0L, tag.getLong("TransitionSamples")) : 0L;
-        this.selfTransitionSamples = version >= 4
+        this.selfTransitionSamples = version >= 5
                 ? Math.max(0L, tag.getLong("SelfTransitionSamples")) : 0L;
         this.lastActionLoss = finite(tag.getFloat("LastActionLoss"));
         this.lastPredictionLoss = finite(tag.getFloat("LastPredictionLoss"));
@@ -768,10 +770,10 @@ public final class TemporalPolicy {
                 case "ENTITY_KILL" -> 14;
                 default -> 15;
             };
-            features[320 + bucket] = Math.min(1.0F, features[320 + bucket] + 1.0F / count);
+            features[344 + bucket] = Math.min(1.0F, features[344 + bucket] + 1.0F / count);
             int hash = event.hashCode();
             int slot = Math.floorMod(hash, 8);
-            features[336 + slot] += (hash & 1) == 0 ? 0.125F : -0.125F;
+            features[360 + slot] += (hash & 1) == 0 ? 0.125F : -0.125F;
         }
     }
 
