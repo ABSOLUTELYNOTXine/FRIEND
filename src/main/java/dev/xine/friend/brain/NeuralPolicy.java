@@ -101,7 +101,9 @@ public final class NeuralPolicy {
                 command.lookYaw(),
                 command.lookPitch(),
                 command.focusEntityId(),
-                command.description()
+                command.description(),
+                command.hasMovementTarget(),
+                command.movementYaw()
         );
     }
 
