@@ -251,7 +251,7 @@ public final class TemporalPolicy {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 3);
+        tag.putInt("Version", 4);
         tag.putLong("ActionSamples", this.actionSamples);
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InterfaceSamples", this.interfaceSamples);
@@ -263,6 +263,13 @@ public final class TemporalPolicy {
         tag.putByteArray("ActionCovariance", pack(this.actionCovariance));
         tag.putByteArray("PredictionWeights", pack(this.predictionWeights));
         tag.putByteArray("PredictionCovariance", pack(this.predictionCovariance));
+        tag.putByteArray("FastInputWeights", pack(this.fastInput));
+        tag.putByteArray("FastRecurrentWeights", pack(this.fastRecurrent));
+        tag.putByteArray("FastSlowWeights", pack(this.fastSlow));
+        tag.putByteArray("FastBias", packVector(this.fastBias));
+        tag.putByteArray("SlowInputWeights", pack(this.slowInput));
+        tag.putByteArray("SlowRecurrentWeights", pack(this.slowRecurrent));
+        tag.putByteArray("SlowBias", packVector(this.slowBias));
         tag.putByteArray("AgentFast", packVector(this.agentFast));
         tag.putByteArray("AgentSlow", packVector(this.agentSlow));
         tag.putByteArray("DemonstrationFast", packVector(this.demonstrationFast));
@@ -271,11 +278,22 @@ public final class TemporalPolicy {
     }
 
     public void loadState(CompoundTag tag) {
-        if (tag == null || tag.getInt("Version") != 3) return;
+        if (tag == null) return;
+        int version = tag.getInt("Version");
+        if (version != 3 && version != 4) return;
         read(tag.getByteArray("ActionWeights"), this.actionWeights);
         read(tag.getByteArray("ActionCovariance"), this.actionCovariance);
-        read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
-        read(tag.getByteArray("PredictionCovariance"), this.predictionCovariance);
+        if (version >= 4) {
+            read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
+            read(tag.getByteArray("PredictionCovariance"), this.predictionCovariance);
+            read(tag.getByteArray("FastInputWeights"), this.fastInput);
+            read(tag.getByteArray("FastRecurrentWeights"), this.fastRecurrent);
+            read(tag.getByteArray("FastSlowWeights"), this.fastSlow);
+            readVector(tag.getByteArray("FastBias"), this.fastBias);
+            read(tag.getByteArray("SlowInputWeights"), this.slowInput);
+            read(tag.getByteArray("SlowRecurrentWeights"), this.slowRecurrent);
+            readVector(tag.getByteArray("SlowBias"), this.slowBias);
+        }
         readVector(tag.getByteArray("AgentFast"), this.agentFast);
         readVector(tag.getByteArray("AgentSlow"), this.agentSlow);
         readVector(tag.getByteArray("DemonstrationFast"), this.demonstrationFast);
@@ -283,8 +301,10 @@ public final class TemporalPolicy {
         this.actionSamples = Math.max(0L, tag.getLong("ActionSamples"));
         this.gameplaySamples = Math.max(0L, tag.getLong("GameplaySamples"));
         this.interfaceSamples = Math.max(0L, tag.getLong("InterfaceSamples"));
-        this.transitionSamples = Math.max(0L, tag.getLong("TransitionSamples"));
-        this.selfTransitionSamples = Math.max(0L, tag.getLong("SelfTransitionSamples"));
+        this.transitionSamples = version >= 4
+                ? Math.max(0L, tag.getLong("TransitionSamples")) : 0L;
+        this.selfTransitionSamples = version >= 4
+                ? Math.max(0L, tag.getLong("SelfTransitionSamples")) : 0L;
         this.lastActionLoss = finite(tag.getFloat("LastActionLoss"));
         this.lastPredictionLoss = finite(tag.getFloat("LastPredictionLoss"));
         this.pendingDemonstrationReadout = null;
