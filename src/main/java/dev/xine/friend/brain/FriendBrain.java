@@ -190,8 +190,7 @@ public final class FriendBrain {
                 frame,
                 actor,
                 this.currentGoal == null
-                        || this.currentGoal.type() == GoalType.EXPLORE
-                        || this.currentGoal.type() == GoalType.IDLE
+                        || this.currentGoal.type() != GoalType.ESCAPE
         );
 
         boolean attentionEngaged = command.hasLookTarget();
@@ -312,6 +311,10 @@ public final class FriendBrain {
 
     public boolean externalPolicyLoaded() {
         return this.humanBehaviorModel.externalWeightsLoaded();
+    }
+
+    public int externalPolicyHash() {
+        return this.humanBehaviorModel.externalWeightsHash();
     }
 
     public boolean loadExternalBehaviorWeights(byte[] bytes) {

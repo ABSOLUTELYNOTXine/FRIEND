@@ -451,11 +451,15 @@ public final class FriendPlayer extends ServerPlayer {
     }
 
     private void loadExternalBehaviorPolicy() {
-        if (this.brain.externalPolicyLoaded()) return;
         Path file = FMLPaths.CONFIGDIR.get().resolve("friend").resolve("human-policy.bin");
         if (!Files.isRegularFile(file)) return;
         try {
-            boolean loaded = this.brain.loadExternalBehaviorWeights(Files.readAllBytes(file));
+            byte[] bytes = Files.readAllBytes(file);
+            if (this.brain.externalPolicyLoaded()
+                    && this.brain.externalPolicyHash() == java.util.Arrays.hashCode(bytes)) {
+                return;
+            }
+            boolean loaded = this.brain.loadExternalBehaviorWeights(bytes);
             if (loaded) {
                 LOGGER.info("[FRIEND_POLICY] source={} result=external_weights_loaded",
                         file.toAbsolutePath());
