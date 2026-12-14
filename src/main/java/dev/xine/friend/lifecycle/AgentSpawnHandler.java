@@ -6,6 +6,8 @@ import com.mojang.logging.LogUtils;
 import dev.xine.friend.FriendMod;
 import dev.xine.friend.entity.FriendPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.MinecraftServer;
