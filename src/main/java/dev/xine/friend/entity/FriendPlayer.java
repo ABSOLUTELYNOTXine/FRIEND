@@ -106,11 +106,6 @@ public final class FriendPlayer extends ServerPlayer {
         return EntityDimensions.fixed(0.6F, 1.95F);
     }
 
-    @Override
-    protected float getStandingEyeHeight(Pose pose, EntityDimensions dimensions) {
-        return 1.74F;
-    }
-
     public void tickFriendConnection() {
         this.friendConnection.tick();
     }
