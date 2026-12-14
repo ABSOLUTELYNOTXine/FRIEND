@@ -315,6 +315,53 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void plannedSprintSurvivesSteeringAroundVisibleObstacles() {
+        Goal goal = new Goal(
+                GoalType.APPROACH_PLAYER,
+                null,
+                new WorldVector(0.0D, 0.0D, 18.0D),
+                42,
+                200L,
+                "follow with obstacle"
+        );
+        SelfState self = new SelfState(
+                WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld"
+        );
+        BlockObservation front = new BlockObservation(
+                new BlockPos(0, 64, 2).asLong(), "minecraft:stone", 2.0D, 1L
+        );
+        PlanExecution result = new PlanExecutor().execute(
+                new Planner().createPlan(goal),
+                new PerceptionFrame(1L, self, List.of(), List.of(front), EnvironmentState.EMPTY),
+                Optional.empty()
+        );
+
+        assertTrue(result.command().hasMovementTarget());
+        assertTrue(result.command().forward() > 0.6F);
+        assertTrue(result.command().sprint());
+    }
+
+    @Test
+    void neuralPolicyPreservesSprintDuringDiagonalMovement() {
+        NeuralPolicy policy = new NeuralPolicy();
+        NeuralPolicy.NeuralDecision decision = new NeuralPolicy.NeuralDecision(
+                0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 0.0F, 0.0F
+        );
+        MotorCommand requested = new MotorCommand(
+                0.9F, 0.35F, false, false, true,
+                true, 0.0F, 0.0F, null, "diagonal sprint", true, 0.0F
+        );
+        MotorCommand result = policy.modulate(
+                requested,
+                decision,
+                new SelfState(WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld")
+        );
+
+        assertTrue(result.sprint());
+    }
+
+    @Test
     void longApproachPlayerRouteCanRequestSprint() {
         Goal goal = new Goal(
                 GoalType.APPROACH_PLAYER,

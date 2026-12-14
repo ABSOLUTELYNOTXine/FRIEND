@@ -1102,14 +1102,13 @@ final class PlanExecutor {
                 ? Math.copySign(0.14F, yawError)
                 : 0.0F;
         GoalType goalType = plan.goal().type();
-        double sprintDistance = goalType == GoalType.ESCAPE ? 6.0D : 9.0D;
+        double sprintDistance = goalType == GoalType.ESCAPE ? 4.5D : 6.0D;
         boolean sprintGoal = goalType == GoalType.EXPLORE
                 || goalType == GoalType.APPROACH_PLAYER
                 || goalType == GoalType.ESCAPE;
         boolean sprint = sprintGoal
                 && distance > sprintDistance
-                && absoluteYawError < 18.0F
-                && !steeringAroundObstacle
+                && forward > 0.6F
                 && frame.self().onGround()
                 && !frame.self().inWater();
 

@@ -469,12 +469,16 @@ public final class SurvivalTaskController {
         boolean jump = absoluteYaw < 65.0F && difference.y() > 0.8D && frame.self().onGround();
         double horizontal = Math.max(0.1D, difference.horizontalLength());
         float pitch = (float) -Math.toDegrees(Math.atan2(difference.y(), horizontal));
+        boolean sprint = forward > 0.6F
+                && horizontal > 6.0D
+                && frame.self().onGround()
+                && !frame.self().inWater();
         return new MotorCommand(
                 forward,
                 strafe,
                 jump,
                 false,
-                forward > 0.6F && absoluteYaw < 15.0F && horizontal > 10.0D,
+                sprint,
                 true,
                 desiredYaw,
                 pitch,

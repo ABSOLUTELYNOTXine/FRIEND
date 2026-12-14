@@ -328,13 +328,28 @@ public final class FriendPlayer extends ServerPlayer {
             this.setYHeadRot(output.cameraYaw());
             this.setYBodyRot(output.bodyYaw());
             this.setXRot(output.pitch());
-            this.setSprinting(input.sprint());
             this.setShiftKeyDown(input.sneak());
+
+            boolean sprintAllowed = input.sprint()
+                    && output.forwardInput() > 0.45F
+                    && !input.sneak()
+                    && !this.isInWater()
+                    && !this.isUsingItem()
+                    && this.canSprint();
+            this.setSprinting(sprintAllowed);
 
             if (input.jump() && !this.jumpWasPressed && this.onGround()) {
                 this.jumpFromGround();
             }
             this.jumpWasPressed = input.jump();
+
+            super.aiStep();
+
+            if (sprintAllowed && this.canSprint() && !this.isInWater()
+                    && !this.isUsingItem() && !input.sneak() && !this.isSprinting()) {
+                this.setSprinting(true);
+            }
+            return;
         }
 
         super.aiStep();
