@@ -653,12 +653,18 @@ public final class TemporalPolicy {
             features[22] = clamp(sample.mouseX() / (float) sample.screenWidth(), 0.0F, 1.0F);
             features[23] = clamp(sample.mouseY() / (float) sample.screenHeight(), 0.0F, 1.0F);
             features[318] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
+            features[342] = clamp(sample.menuSlotCount() / 128.0F, 0.0F, 1.0F);
+            features[343] = (float) Math.sin(sample.carriedItem().hashCode() * 0.000013D);
             encodeInventory(features, ids, counts, damage);
         } else {
             for (int slot = 0; slot < actor.getInventory().getContainerSize(); slot++) {
                 if (!actor.getInventory().getItem(slot).isEmpty()) inventoryOccupied++;
             }
             features[18] = actor.getInventory().selected / 8.0F;
+            features[342] = clamp(actor.containerMenu.slots.size() / 128.0F, 0.0F, 1.0F);
+            ItemStack carried = actor.containerMenu.getCarried();
+            features[343] = (float) Math.sin((carried.isEmpty() ? 0
+                    : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(carried.getItem()).toString().hashCode()) * 0.000013D);
             for (int slot = 0; slot < HumanActionPacket.INVENTORY_SLOT_COUNT; slot++) {
                 ItemStack stack = actor.getInventory().getItem(slot);
                 encodeItem(features, 24 + slot * 5, stack, stack.isEmpty() ? ""
