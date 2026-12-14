@@ -21,7 +21,6 @@ import java.util.Arrays;
 
 @Mod.EventBusSubscriber(modid = FriendMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class HumanGameplayRecorder {
-    private static final int SAMPLE_INTERVAL_TICKS = 4;
     private static int clientTicks;
     private static int sequence;
     private static boolean jumpPressedSinceLastSample;
@@ -53,7 +52,7 @@ public final class HumanGameplayRecorder {
         } else if (screenMode != HumanActionPacket.GAME) {
             jumpPressedSinceLastSample = false;
         }
-        if (clientTicks % SAMPLE_INTERVAL_TICKS != 0) return;
+        if (clientTicks % HumanActionPacket.SAMPLE_INTERVAL_TICKS != 0) return;
 
         var player = minecraft.player;
         float forward = 0.0F;
@@ -112,7 +111,7 @@ public final class HumanGameplayRecorder {
         int mouseButton = -1;
         int mouseX = 0;
         int mouseY = 0;
-        if (lastMouseTick >= clientTicks - SAMPLE_INTERVAL_TICKS) {
+        if (lastMouseTick >= clientTicks - HumanActionPacket.SAMPLE_INTERVAL_TICKS) {
             mouseButton = lastMouseButton;
             mouseX = lastMouseX;
             mouseY = lastMouseY;
