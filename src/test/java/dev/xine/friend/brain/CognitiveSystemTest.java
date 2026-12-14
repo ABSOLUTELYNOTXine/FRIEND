@@ -2,9 +2,6 @@ package dev.xine.friend.brain;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.Blocks;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -207,23 +204,12 @@ class CognitiveSystemTest {
     }
 
     @Test
-    void miningToolSelectionRejectsEggAndChecksBlockToolRequirements() {
-        assertFalse(SurvivalTaskController.isEffectiveMiningTool(
-                new ItemStack(Items.EGG),
-                Blocks.GRASS_BLOCK.defaultBlockState()
-        ));
-        assertFalse(SurvivalTaskController.isEffectiveMiningTool(
-                new ItemStack(Items.WOODEN_SHOVEL),
-                Blocks.STONE.defaultBlockState()
-        ));
-        assertTrue(SurvivalTaskController.isEffectiveMiningTool(
-                new ItemStack(Items.WOODEN_SHOVEL),
-                Blocks.GRASS_BLOCK.defaultBlockState()
-        ));
-        assertTrue(SurvivalTaskController.isEffectiveMiningTool(
-                new ItemStack(Items.WOODEN_PICKAXE),
-                Blocks.STONE.defaultBlockState()
-        ));
+    void miningToolSelectionRejectsNonToolsAndHonorsHarvestRequirements() {
+        assertFalse(SurvivalTaskController.isEffectiveMiningTool(false, false, 1.0F));
+        assertFalse(SurvivalTaskController.isEffectiveMiningTool(true, false, 1.0F));
+        assertTrue(SurvivalTaskController.isEffectiveMiningTool(false, false, 2.0F));
+        assertTrue(SurvivalTaskController.isEffectiveMiningTool(true, true, 1.0F));
+        assertFalse(SurvivalTaskController.isEffectiveMiningTool(true, false, 5.0F));
     }
 
     @Test

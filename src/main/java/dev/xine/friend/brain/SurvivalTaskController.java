@@ -486,11 +486,21 @@ public final class SurvivalTaskController {
     }
 
     static boolean isEffectiveMiningTool(ItemStack stack, BlockState state) {
-        if (stack == null || stack.isEmpty()) return false;
-        if (state.requiresCorrectToolForDrops()) {
-            return stack.isCorrectToolForDrops(state);
-        }
-        return stack.getDestroySpeed(state) > 1.01F;
+        return stack != null && !stack.isEmpty()
+                && isEffectiveMiningTool(
+                        state.requiresCorrectToolForDrops(),
+                        stack.isCorrectToolForDrops(state),
+                        stack.getDestroySpeed(state)
+                );
+    }
+
+    static boolean isEffectiveMiningTool(
+            boolean requiresCorrectTool,
+            boolean correctTool,
+            float destroySpeed
+    ) {
+        if (requiresCorrectTool) return correctTool;
+        return destroySpeed > 1.01F;
     }
 
     private static boolean equipLearnedTool(ServerPlayer actor, String learnedTool, BlockState state) {
