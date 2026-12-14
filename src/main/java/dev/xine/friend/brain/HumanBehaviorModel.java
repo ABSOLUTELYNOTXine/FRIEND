@@ -271,7 +271,7 @@ public final class HumanBehaviorModel {
                 hasLookTarget ? learnedLookPitch : command.lookPitch(),
                 command.focusEntityId(),
                 command.description() + (learnedCameraMotion ? " [human camera blend]" : ""),
-                hasMovementTarget,
+                command.hasMovementTarget(),
                 command.movementYaw()
         );
     }
