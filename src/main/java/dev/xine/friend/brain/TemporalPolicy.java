@@ -48,6 +48,9 @@ public final class TemporalPolicy {
     private final float[] agentSlow = new float[SLOW_SIZE];
 
     private float[] pendingDemonstrationReadout;
+    private float[] pendingAgentReadout;
+    private long pendingAgentTick = Long.MIN_VALUE;
+    private long selfTransitionSamples;
     private long pendingDemonstrationTick = Long.MIN_VALUE;
     private String pendingDimension = "";
     private float[] latestActionOutput = new float[ACTION_COUNT];
@@ -115,7 +118,15 @@ public final class TemporalPolicy {
         }
         this.inferenceTick = frame.gameTick();
         float[] features = encode(frame, actor, null);
+        if (this.pendingAgentReadout != null
+                && frame.gameTick() > this.pendingAgentTick
+                && frame.gameTick() - this.pendingAgentTick <= 2L) {
+            this.lastPredictionLoss = this.trainPrediction(this.pendingAgentReadout, features);
+            this.selfTransitionSamples++;
+        }
         float[] readout = this.advance(features, this.agentFast, this.agentSlow);
+        this.pendingAgentReadout = readout;
+        this.pendingAgentTick = frame.gameTick();
         this.latestActionOutput = this.predictAction(readout);
 
         float confidence = Math.min(
@@ -233,6 +244,7 @@ public final class TemporalPolicy {
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InterfaceSamples", this.interfaceSamples);
         tag.putLong("TransitionSamples", this.transitionSamples);
+        tag.putLong("SelfTransitionSamples", this.selfTransitionSamples);
         tag.putFloat("LastActionLoss", this.lastActionLoss);
         tag.putFloat("LastPredictionLoss", this.lastPredictionLoss);
         tag.putByteArray("ActionWeights", pack(this.actionWeights));
@@ -260,6 +272,7 @@ public final class TemporalPolicy {
         this.gameplaySamples = Math.max(0L, tag.getLong("GameplaySamples"));
         this.interfaceSamples = Math.max(0L, tag.getLong("InterfaceSamples"));
         this.transitionSamples = Math.max(0L, tag.getLong("TransitionSamples"));
+        this.selfTransitionSamples = Math.max(0L, tag.getLong("SelfTransitionSamples"));
         this.lastActionLoss = finite(tag.getFloat("LastActionLoss"));
         this.lastPredictionLoss = finite(tag.getFloat("LastPredictionLoss"));
         this.pendingDemonstrationReadout = null;
