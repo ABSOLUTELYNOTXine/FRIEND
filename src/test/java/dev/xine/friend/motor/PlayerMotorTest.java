@@ -41,6 +41,7 @@ class PlayerMotorTest {
         );
 
         for (int tick = 0; tick < 20; tick++) {
+            motor.setMovementTarget(90.0F);
             output = motor.tick(
                     output == null ? 0.0F : output.cameraYaw(),
                     output == null ? 0.0F : output.bodyYaw(),
@@ -62,12 +63,19 @@ class PlayerMotorTest {
                 false, false, 0, 0.0F, 0.0F
         );
 
-        PlayerMotor.Output first = motor.tick(0.0F, 0.0F, 0.0F, forward, 0.05F);
-        assertTrue(first.forwardInput() > 0.0F);
-        assertTrue(first.forwardInput() < 1.0F);
+        PlayerMotor.Output accelerating = null;
+        for (int tick = 0; tick < 10; tick++) {
+            accelerating = motor.tick(
+                    0.0F, 0.0F, 0.0F, forward, 0.05F
+            );
+        }
+        assertTrue(accelerating.forwardInput() > 0.0F);
+        assertTrue(accelerating.forwardInput() < 1.0F);
 
-        PlayerMotor.Output braking = motor.tick(0.0F, 0.0F, 0.0F, InputFrame.IDLE, 0.05F);
+        PlayerMotor.Output braking = motor.tick(
+                0.0F, 0.0F, 0.0F, InputFrame.IDLE, 0.05F
+        );
         assertTrue(braking.forwardInput() > 0.0F);
-        assertTrue(braking.forwardInput() < first.forwardInput());
+        assertTrue(braking.forwardInput() < accelerating.forwardInput());
     }
 }
