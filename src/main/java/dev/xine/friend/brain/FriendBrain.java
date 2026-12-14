@@ -19,6 +19,7 @@ public final class FriendBrain {
     private final AttentionSystem attention = new AttentionSystem();
     private final MotivationSystem motivations = new MotivationSystem();
     private final RelationshipSystem relationships = new RelationshipSystem();
+    private final NeuralPolicy neuralPolicy = new NeuralPolicy();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -55,9 +56,12 @@ public final class FriendBrain {
         MotivationState motivation = this.motivations.update(frame, newlyObserved);
         Optional<EntityObservation> focus = this.attention.select(frame, newlyObserved);
         this.workingMemory.updateFocus(focus);
+        NeuralPolicy.NeuralDecision neural = this.neuralPolicy.evaluate(
+                frame, motivation, focus, newlyObserved, this.relationships
+        );
 
         Goal candidate = this.goalSelector.select(
-                frame, motivation, newlyObserved, this.currentGoal, this.relationships
+                frame, motivation, newlyObserved, this.currentGoal, this.relationships, neural
         ).orElse(null);
 
         boolean waitingForReaction = false;
@@ -91,7 +95,9 @@ public final class FriendBrain {
         }
 
         PlanExecution execution = this.executor.execute(this.currentPlan, frame, focus);
-        MotorCommand command = execution.command();
+        MotorCommand command = this.neuralPolicy.modulate(
+                execution.command(), neural, frame.self()
+        );
 
         if (execution.failed()) {
             this.memory.recordEvent(
@@ -106,7 +112,7 @@ public final class FriendBrain {
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
         }
 
-        boolean attentionEngaged = command.hasLookTarget() || focus.isPresent();
+        boolean attentionEngaged = command.hasLookTarget();
         Optional<GazeTarget> ambientTarget = this.ambientGaze.update(frame, attentionEngaged);
         if (!command.hasLookTarget() && ambientTarget.isPresent()) {
             GazeTarget gaze = ambientTarget.get();
@@ -120,7 +126,9 @@ public final class FriendBrain {
                     gaze.yaw(),
                     gaze.pitch(),
                     null,
-                    "Briefly scanning the surroundings"
+                    "Briefly scanning the surroundings",
+                    command.hasMovementTarget(),
+                    command.movementYaw()
             );
         }
 
@@ -174,7 +182,9 @@ public final class FriendBrain {
                 this.currentGoal == null ? null : this.currentGoal.type().name(),
                 focus.map(EntityObservation::id).orElse(null),
                 waitingForReaction,
-                command.description()
+                command.description(),
+                command.hasMovementTarget(),
+                command.movementYaw()
         );
     }
 
@@ -211,6 +221,7 @@ public final class FriendBrain {
         root.put("Attention", this.attention.saveState());
         root.put("WorkingMemory", this.workingMemory.saveState());
         root.put("AmbientGaze", this.ambientGaze.saveState());
+        root.put("NeuralPolicy", this.neuralPolicy.saveState());
 
         if (this.currentGoal != null) {
             CompoundTag goal = new CompoundTag();
@@ -253,6 +264,9 @@ public final class FriendBrain {
         }
         if (root.contains("AmbientGaze", Tag.TAG_COMPOUND)) {
             this.ambientGaze.loadState(root.getCompound("AmbientGaze"));
+        }
+        if (root.contains("NeuralPolicy", Tag.TAG_COMPOUND)) {
+            this.neuralPolicy.loadState(root.getCompound("NeuralPolicy"));
         }
 
         this.currentGoal = null;

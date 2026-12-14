@@ -21,11 +21,20 @@ public final class PlayerMotor {
     private boolean pendingLookTarget;
     private float targetYaw;
     private float targetPitch;
+    private boolean pendingMovementTarget;
+    private float movementTargetYaw;
+    private float forwardInput;
+    private float strafeInput;
 
     public void setLookTarget(float yaw, float pitch) {
         this.targetYaw = AngularMotionController.wrapDegrees(yaw);
         this.targetPitch = Mth.clamp(pitch, -90.0F, 90.0F);
         this.pendingLookTarget = true;
+    }
+
+    public void setMovementTarget(float yaw) {
+        this.movementTargetYaw = AngularMotionController.wrapDegrees(yaw);
+        this.pendingMovementTarget = true;
     }
 
     public void addMouseDelta(float yawDelta, float pitchDelta) {
@@ -65,20 +74,26 @@ public final class PlayerMotor {
                 this.targetPitch, dt, PITCH_MAX_SPEED, PITCH_ACCELERATION
         );
 
-        boolean moving = Math.abs(input.forward()) > 0.001F
-                || Math.abs(input.strafe()) > 0.001F;
-
         float bodyTarget = this.bodyYaw.getPosition();
-        if (moving || Math.abs(AngularMotionController.wrapDegrees(
-                newHeadYaw - bodyTarget)) > BODY_FOLLOW_THRESHOLD) {
+        if (this.pendingMovementTarget) {
+            bodyTarget = this.movementTargetYaw;
+        } else if (Math.abs(AngularMotionController.wrapDegrees(
+                newHeadYaw - bodyTarget)) > BODY_FOLLOW_THRESHOLD
+                && Math.abs(this.forwardInput) > 0.05F) {
             bodyTarget = newHeadYaw;
         }
 
         float newBodyYaw = this.bodyYaw.step(
                 bodyTarget, dt, BODY_MAX_SPEED, BODY_ACCELERATION
         );
+        this.pendingMovementTarget = false;
 
-        return new Output(newHeadYaw, newBodyYaw, newPitch);
+        float forwardRate = Math.abs(input.forward()) > Math.abs(this.forwardInput) ? 2.4F : 3.8F;
+        float strafeRate = Math.abs(input.strafe()) > Math.abs(this.strafeInput) ? 2.8F : 4.2F;
+        this.forwardInput = approach(this.forwardInput, input.forward(), forwardRate * dt);
+        this.strafeInput = approach(this.strafeInput, input.strafe(), strafeRate * dt);
+
+        return new Output(newHeadYaw, newBodyYaw, newPitch, this.forwardInput, this.strafeInput);
     }
 
     public float getBodyYaw() {
@@ -89,6 +104,19 @@ public final class PlayerMotor {
         return this.headYaw.getPosition();
     }
 
-    public record Output(float cameraYaw, float bodyYaw, float pitch) {
+    private static float approach(float current, float target, float maximumChange) {
+        if (current < target) {
+            return Math.min(target, current + maximumChange);
+        }
+        return Math.max(target, current - maximumChange);
+    }
+
+    public record Output(
+            float cameraYaw,
+            float bodyYaw,
+            float pitch,
+            float forwardInput,
+            float strafeInput
+    ) {
     }
 }

@@ -12,6 +12,8 @@ public record BrainOutput(
         String activeGoal,
         UUID focusEntityId,
         boolean waitingForReaction,
-        String internalDecision
+        String internalDecision,
+        boolean hasMovementTarget,
+        float movementYaw
 ) {
 }

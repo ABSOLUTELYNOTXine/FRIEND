@@ -1,77 +1,73 @@
+
 # Implementation Roadmap
 
-The roadmap is organised around one integrated product. Milestones are internal validation gates, not separate reduced public products.
+The roadmap describes one integrated autonomous player, not a set of disconnected demo modules.
 
-## M0 — Presence shell
+## M0 — Player presence
 
-- Forge 1.20.1 / Java 17 build.
-- Register one custom entity and render classic Steve.
-- Persist one logical world identity.
-- Spawn once near the first player.
-- Establish a player-like movement motor.
+- Forge 1.20.1 / Java 17.
+- Stable agent UUID and player profile.
+- ServerPlayer registration in the player list.
+- Classic Steve appearance.
+- No summonable custom entity.
+- First safe spawn near the first human player.
 
-Status: scaffold exists. Initial compile errors were found in the first CI run and are being corrected.
+Status: implemented in code; TAB, name targeting, and real-client lifecycle still need manual validation.
 
-## M1 — Integrated cognitive loop
+## M1 — Recurrent cognitive controller
 
-- Bounded server-side perception of visible entities.
-- Entity memory, discovery episodes, and confidence decay.
-- Attention scoring with threat, novelty, distance, and focus inertia.
-- Slow motivations for safety, social presence, curiosity, fatigue, and competence.
-- Goal catalogue and priority preemption.
-- Multi-step plans for escape, approaching players, observing, social presence, exploration, and idle.
-- Ordinary movement and gaze input from the plan executor.
-- Stalled-plan detection and reaction delays.
+- Bounded entity and local block-ray perception.
+- Entity, world, episodic and relationship memory.
+- Attention and slow motivation state.
+- Fixed-size recurrent neural policy with persistent hidden state.
+- Goal preemption, reaction scheduling and short plans.
+- Separate head gaze and body movement heading.
+- Smoothed forward/strafe input and ordinary player physics.
 
-Status: first integrated implementation committed for CI verification. Behavioural validation in a real world remains required.
+Status: first recurrent controller committed for compilation, tests and in-game iteration. The weights are initial hand-authored priors, not trained.
 
-## M2 — Sensory and world model expansion
+## M2 — Real navigation
 
-- Sound event catalogue with direction, distance, and uncertainty.
-- Block, terrain, light, weather, and visibility observations.
-- UNKNOWN / VISIBLE / REMEMBERED / INFERRED world knowledge.
-- Persistent memory and event consolidation.
-- Relationship history and recognition.
+- Local collision-aware waypoint search.
+- Better obstacle and terrain sensing.
+- Jump, swim, fall avoidance and doorway handling.
+- Replanning from movement outcomes instead of repeatedly pressing forward.
+- Longer route memory without omniscient world access.
 
 ## M3 — Complete player actions
 
-- Hotbar and inventory state.
-- Item use, eating, dropping, and pickup.
+- Inventory and hotbar state.
+- Item pickup, use, eating and dropping.
 - Block breaking and placing.
-- Containers, crafting, and equipment.
-- Server-side action validation and feedback.
-- Failure recovery and resource accounting.
+- Containers, crafting and equipment.
+- Interaction feedback, resource accounting and action recovery.
 
-## M4 — Navigation and task planning
+## M4 — Social and language
 
-- Collision-aware local navigation.
-- Waypoint generation from observed terrain.
-- Jump, swim, climb, bridge, and obstacle recovery policies.
-- Hierarchical tasks with prerequisites, deadlines, and interruption points.
-- Expected outcomes and plan repair.
-- Long-term exploration and return-to-safety behaviour.
+- Player chat perception with directed conversation.
+- A separately configured language model provider for open-ended answers.
+- Asynchronous requests, timeouts, local fallback and prompt/context limits.
+- Structured action proposals validated by the server before execution.
+- No default roleplay, spam, or constant chat.
 
-## M5 — Social and independent behaviour
+## M5 — Learning from behaviour
 
-- Relationship states and persistent recognition.
-- Context-sensitive body language and ordinary player actions.
-- Shared tasks, helping, trading, and cooperation.
-- Independent work and changing priorities.
-- No default chat or voice theatrics.
+- Capture controlled human movement traces.
+- Train recurrent policy weights offline.
+- Evaluate on held-out routes, turning, obstacle handling and social tasks.
+- Compare motor statistics and task success, not subjective claims alone.
+- Version model weights and provide deterministic fallbacks.
 
-## M6 — Lifecycle and model integration
+## M6 — Lifecycle and survival
 
 - Death and delayed body restoration.
-- Dimension changes and duplicate-body reconciliation.
-- Persistent memories and inventory.
-- Local AI provider and optional remote provider.
-- Structured intents only, timeouts, stale-result rejection, and local fallback.
-- No blocking model requests on the server thread.
+- Dimension migration and duplicate-body reconciliation.
+- Persistent inventory and long-term memory.
+- Better survival decisions, health/food awareness and safe shelter.
 
 ## Build discipline
 
 - Keep Windows Server 2022 GitHub Actions.
 - Use Java 17 and Forge 1.20.1.
-- Do not create intermediate builds without a concrete reason.
-- Every milestone needs a reproducible in-game test.
-- Do not call a system complete because it compiles.
+- A successful build only verifies compile/tests, not in-game behaviour.
+- Each milestone needs a reproducible in-game test.

@@ -1,41 +1,40 @@
+
 # Test Plan
 
 ## Automated cognitive tests
 
-- A first direct observation creates entity memory and a discovery episode.
-- An entity not currently visible remains remembered with declining confidence.
-- Player relationship records and the active goal survive entity NBT save/load.
-- Directly observed blocks survive NBT save/load and retain their block identifiers.
-- Block memory stays bounded and confidence decays with time since the last observation.
-- Attention prefers a nearby hostile over a distant passive entity.
-- Attention inertia prevents equal-salience targets from causing rapid focus oscillation.
-- Direct observations outrank equally distant peripheral observations.
-- Targets outside the directional visual field are not presented to the brain.
-- Ambient gaze waits for a dwell interval and does not shift continuously.
-- A nearby hostile creates an emergency ESCAPE goal.
-- A visible player can create an APPROACH_PLAYER or SOCIALIZE goal.
-- A plan executor emits movement input when the target is aligned.
-- A brain with a visible player eventually activates an approach plan after its reaction delay.
-- A stalled movement plan is abandoned and recorded.
+- Entity memory records discovery and ages confidence.
+- Block memory survives NBT save/load and remains bounded.
+- Relationship and recurrent policy state survive save/load.
+- Attention prefers nearby threats over distant passive entities.
+- A visible player who is not attending to FRIEND does not automatically trigger following.
+- An engaged player can create an approach/social goal.
+- Movement plans emit a locomotion heading independently from gaze.
+- Waiting steps do not keep the head locked on a player.
+- The motor eases into and out of forward/strafe input.
+- A stalled plan is abandoned and recorded.
 
 ## Automated motor tests
 
 - Angular wrap across -180/180 follows the shortest path.
 - The motor accelerates and brakes instead of snapping.
+- Body heading follows a movement target, not every gaze target.
+- Forward and strafe inputs change gradually.
 - Mouse deltas are one-shot inputs.
-- Held movement buttons remain held until changed.
 - Jump is edge-triggered.
 
 ## In-game validation
 
-1. Spawn the agent in a flat, safe area and verify it looks and moves like an ordinary player model.
-2. Stand nearby and check that it approaches without colliding into the player.
-3. Move behind an obstruction and verify the agent loses direct perception rather than tracking through the wall.
-4. Introduce a hostile at a safe test distance and verify it prioritises creating distance.
-5. Introduce a passive entity and verify that attention is stable rather than jittering.
-6. Observe the agent for several minutes. It should not twitch, rotate randomly, or switch goals every tick.
-7. Place an obstacle in its movement direction. The current prototype should eventually abandon the stalled plan; full obstacle recovery is a later milestone.
-8. Restart the world and document the current memory-reset limitation.
+1. Create a new test world and join. Verify Steve appears once at a safe distance.
+2. Verify Steve appears in TAB and that name-based player targeting works, e.g. `/tp <your-name> Steve`.
+3. Verify `/summon friend:silent_player` is rejected because the old entity type is no longer registered.
+4. Stand still without looking at Steve. He should not stare continuously or automatically chase.
+5. Look toward Steve and check whether he notices the social cue without instantly snapping his whole body.
+6. Walk past him and verify head gaze and body movement remain independent.
+7. Walk in front of him with open ground ahead. Verify he can move rather than only rotate.
+8. Put a single obstacle in his path. Check whether local steering helps; note that full route planning is not implemented.
+9. Restart the world. Verify exactly one profile returns and observe whether its saved location/state is restored correctly.
+10. Test in both single-player integrated server and a dedicated multiplayer server. Record crashes, tab-list behavior, and movement separately.
 
 ## Verification levels
 

@@ -1,109 +1,90 @@
+
 # Architecture
 
 ## Product identity
 
-FRIEND is one ordinary Minecraft player presence. The first presentation is the classic Steve model, default Steve skin, and a normal player-style name. The body must not be presented as a creature, pet, species, or special class of NPC.
+FRIEND is one autonomous player-shaped presence. The visible name is Steve and the initial appearance uses the ordinary default Steve skin. It must behave like an ordinary player, not like a creature or a theatrical NPC.
 
-The design target is ordinary player behaviour. The system may be internally sophisticated, but nothing should advertise that sophistication through unusual body design, idle theatrics, chat, or voice.
+## Server player body
+
+The current body extends Minecraft's `ServerPlayer`. The spawn handler registers it through `PlayerList.placeNewPlayer` using an embedded Netty channel, allowing it to take part in server-side player tracking and name-based player selectors without a second connected client.
+
+The previous custom `PathfinderMob` and `friend:silent_player` entity registration have been removed. The mod no longer exposes that body through `/summon`. The intended outcomes are a TAB player entry and targeting by its profile name, such as `/tp Steve`; both must still be checked in a real client because CI cannot verify network presentation.
+
+The embedded channel is a server-side simulation. It is not a real Minecraft account, does not authenticate with Mojang, and cannot independently receive client key presses.
 
 ## Core execution rule
 
-The agent does not teleport to goals and does not directly set a destination position as its normal movement mechanism.
+The brain does not teleport to destinations. It emits intentions. The motor converts these intentions into smoothed movement and gaze control, and Minecraft resolves collisions and physics. The brain observes the outcome and adjusts its next decision.
 
-High-level decisions produce player-like input intentions. The motor turns those intentions into timed input frames. Minecraft physics resolves movement and collisions. The agent observes the result and corrects its next input.
+1. Bounded sensory observation.
+2. World and episodic memory.
+3. Attention and motivation.
+4. Recurrent neural policy state update.
+5. Candidate goal selection and reaction scheduling.
+6. Short-horizon planning.
+7. Player-like motor input.
+8. Outcome monitoring and memory update.
 
-The integrated pipeline is:
+## Cognitive architecture
 
-1. World observation and self-state.
-2. World model and memory update.
-3. Attention selection.
-4. Motivation update.
-5. Executive goal selection.
-6. Reaction scheduling and interruption.
-7. Hierarchical plan construction.
-8. Player input intention.
-9. Human motor and ordinary entity physics.
-10. Outcome evaluation and memory update.
+The neural policy has fixed-size arrays for sensory weights, recurrent connections, action projections, and neuron activations. This avoids a heavyweight Java object for every biological metaphor. Dendrite-like inputs encode the observation frame; recurrent synapses preserve state across ticks; output projections provide action biases.
+
+The initial weights are hand-authored. The network has not been trained on human gameplay. It currently modulates the symbolic safety and planning layer rather than replacing the physics/action validation layer. It is not a language model and does not generate free-form answers.
 
 ## Authority boundaries
 
 ### Server authority
 
-The server owns identity, body state, health, inventory, movement, interactions, and persistence. Clients only interpolate and render the server-approved state.
+The server owns profile identity, player state, movement, health, inventory, interactions, and persistence.
 
 ### Input authority
 
-Only the player-control motor may translate a validated intention into movement and look input. AI providers do not write entity coordinates, yaw, pitch, velocity, or block states directly.
+Only the motor writes movement input values and the body/head rotations derived from the current intention. The policy does not write world coordinates or block states.
 
 ### Perception authority
 
-The brain receives only observations produced by the sensory pipeline and information about the agent's own state. Navigation may use collision information needed to avoid immediate physical collisions, but it must not reveal hidden destination contents or unseen terrain to the decision layer.
+The brain receives only data produced by the sensory adapter. Visible observations have a direction and line-of-sight constraint. Remembered positions remain memories, not live coordinates.
 
 ### Action authority
 
-Every future action is validated on the server. The action layer checks current reach, visibility or remembered knowledge, inventory, permissions, and world state before execution.
+Future interactions must be validated against current reach, visibility or remembered knowledge, inventory, permissions, and world state.
 
-## Cognitive architecture
+## Movement and gaze
 
-The brain is separated into perception, memory, attention, motivation, executive selection, planning, execution, and outcome monitoring. The contracts and first implementation are described in COGNITIVE_SYSTEM.md.
-
-The brain may decide what it wants to do, but it cannot directly move the entity. The plan executor emits a MotorCommand, the entity converts that command into InputFrame, and the motor controls view and body rotation.
-
-## Player identity and body
-
-The world has one persistent logical AgentId. A spawned entity has a separate BodyId/Minecraft entity UUID. Death or body replacement must not create a new personality.
-
-The first implementation uses a custom PathfinderMob body rendered with the vanilla classic PlayerModel. This is a deliberately limited engineering choice, not a claim that the entity is a real ServerPlayer.
-
-A real network player, fake network injection, and full selector compatibility are not silently assumed. Tab-list presentation is a separate milestone and must be prototyped without changing the body into a fake connection.
-
-## Input model
-
-InputFrame represents a sampled player control frame: forward and strafe axes; jump, sneak, and sprint; attack and use; selected hotbar slot; and mouse-derived yaw and pitch deltas.
-
-A key can remain held across several frames. A press edge is distinct from a held state. Actions such as jump must not be accidentally repeated every tick just because the key remains down.
-
-The current brain emits movement input and a desired gaze target. PlayerMotor turns gaze targets into bounded angular movement with acceleration and braking. Movement is still applied through normal entity travel and collision.
+Gaze yaw/pitch and locomotion yaw are separate signals. A social glance must not rotate the whole body into continuous pursuit. Movement uses smoothed forward/strafe values and normal player travel physics. The body follows a movement heading; the head may look elsewhere.
 
 ## Persistence
 
-AgentWorldData is stored in Overworld SavedData, giving the world one registry even when the body is in another dimension.
-
-The initial scaffold records the first successful body spawn and refuses to create a second body on later joins. Full recovery after death, dimension migration, chunk tickets, persistent episodic memory, and duplicate-body reconciliation remain later milestones.
+A world-level `AgentId` creates a stable profile UUID. The agent is recreated on a later human player join if that UUID is not already in the player list. Brain memory, relationships, motivations, attention, and recurrent neuron state are stored in player NBT.
 
 ## Performance
 
-- No blocking HTTP request on the server thread.
+- No blocking language-model request on the server thread.
 - No full-world scans each tick.
-- No unbounded forced-chunk loading.
-- Perception uses a bounded local volume and line-of-sight filtering.
-- AI planning is lightweight and currently runs in the server tick; expensive future planning must be scheduled separately.
-- Motor state updates are small, deterministic calculations.
+- No forced chunk loading for distant activity.
+- Perception uses a bounded local volume and sparse rays.
+- Neural inference uses fixed-size arrays and bounded loops.
 
 ## Current implementation boundary
 
 Implemented:
-- Forge 1.20.1 project structure and Windows CI workflow;
-- entity registration and classic Steve renderer;
-- world-level logical identity and one-time safe spawn;
-- server-side visible-entity perception;
-- entity memory and bounded episodic events;
-- attention competition and focus inertia;
-- motivation variables;
-- priority-based goal selection;
-- timed multi-step plans;
-- movement and look execution through player-like inputs;
-- progress monitoring and stalled-plan abandonment;
-- seeded reaction timing;
-- tests for cognition primitives and motor primitives.
+- Forge 1.20.1 / Java 17 project and Windows CI;
+- one persistent agent profile and server-player-list registration;
+- bounded entity and block-ray perception;
+- entity, block, episodic and relationship memory;
+- attention and slow motivation state;
+- fixed-size recurrent neural policy with saved hidden state;
+- reaction scheduling and short-horizon goal plans;
+- separated gaze and movement headings;
+- smoothed forward/strafe motor input.
 
-Not implemented:
-- a true ServerPlayer or tab-list entry;
-- sound, block, light, or full field-of-view perception;
-- persistent memory across restarts;
-- obstacle-aware route planning;
-- inventory, combat, mining, crafting, eating, and placing;
-- dimension migration, death recovery, and long-distance chunk simulation;
-- complete player animation parity.
+Not implemented or not yet proven:
+- real-client TAB and `/tp Steve` behaviour after the player-list injection;
+- robust obstacle-aware global pathfinding;
+- learned neural weights and training pipeline;
+- arbitrary natural-language answers or open-ended conversation;
+- inventory, mining, placement, crafting, eating, combat and sound perception;
+- death recovery and complete dimension migration.
 
-Do not describe a planned item as implemented.
+Do not describe an untested or planned feature as complete.

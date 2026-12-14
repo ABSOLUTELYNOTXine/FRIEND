@@ -9,10 +9,15 @@ import java.util.UUID;
 public final class AgentWorldData extends SavedData {
     private static final String DATA_NAME = "friend_agent";
 
-    private UUID agentId = UUID.randomUUID();
+    private UUID agentId = createAgentId();
     private UUID bodyId;
     private String dimension = "";
     private boolean initialized;
+
+    private static UUID createAgentId() {
+        UUID generated = UUID.randomUUID();
+        return new UUID(generated.getMostSignificantBits(), generated.getLeastSignificantBits() & ~1L);
+    }
 
     public static AgentWorldData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -26,7 +31,8 @@ public final class AgentWorldData extends SavedData {
         AgentWorldData data = new AgentWorldData();
 
         if (tag.hasUUID("AgentId")) {
-            data.agentId = tag.getUUID("AgentId");
+            UUID savedId = tag.getUUID("AgentId");
+            data.agentId = new UUID(savedId.getMostSignificantBits(), savedId.getLeastSignificantBits() & ~1L);
         }
 
         if (tag.hasUUID("BodyId")) {

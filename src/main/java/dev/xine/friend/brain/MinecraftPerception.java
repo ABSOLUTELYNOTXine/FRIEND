@@ -1,9 +1,9 @@
 package dev.xine.friend.brain;
 
-import dev.xine.friend.entity.SilentPlayerEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Animal;
@@ -20,9 +20,9 @@ import java.util.List;
 import java.util.Map;
 
 public final class MinecraftPerception {
-    private static final double PERCEPTION_RADIUS = 24.0D;
+    private static final double PERCEPTION_RADIUS = 38.0D;
 
-    public static PerceptionFrame capture(SilentPlayerEntity self, ServerLevel level) {
+    public static PerceptionFrame capture(ServerPlayer self, ServerLevel level) {
         List<EntityObservation> observations = new ArrayList<>();
         for (Entity entity : level.getEntitiesOfClass(
                 Entity.class,
@@ -56,6 +56,14 @@ public final class MinecraftPerception {
                 kind = EntityKind.OTHER;
             }
 
+            boolean lookingAtSelf = false;
+            if (entity instanceof Player observingPlayer) {
+                Vec3 directionToSelf = self.getEyePosition()
+                        .subtract(observingPlayer.getEyePosition())
+                        .normalize();
+                lookingAtSelf = observingPlayer.getLookAngle().dot(directionToSelf) > 0.86D;
+            }
+
             observations.add(new EntityObservation(
                     entity.getUUID(),
                     BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(),
@@ -70,6 +78,7 @@ public final class MinecraftPerception {
                     entity.distanceTo(self),
                     true,
                     peripheral,
+                    lookingAtSelf,
                     level.getGameTime()
             ));
         }
@@ -79,7 +88,7 @@ public final class MinecraftPerception {
                 level.getGameTime(),
                 new SelfState(
                         new WorldVector(self.getX(), self.getY(), self.getZ()),
-                        self.getYHeadRot(),
+                        self.getYRot(),
                         self.getXRot(),
                         self.getHealth(),
                         self.getMaxHealth(),
@@ -94,7 +103,7 @@ public final class MinecraftPerception {
     }
 
     private static List<BlockObservation> captureVisibleBlocks(
-            dev.xine.friend.entity.SilentPlayerEntity self,
+            ServerPlayer self,
             ServerLevel level
     ) {
         Vec3 eye = self.getEyePosition();
@@ -102,8 +111,10 @@ public final class MinecraftPerception {
                 {0.0F, 0.0F},
                 {-22.0F, 0.0F},
                 {22.0F, 0.0F},
-                {-45.0F, 8.0F},
-                {45.0F, 8.0F},
+                {-45.0F, 5.0F},
+                {45.0F, 5.0F},
+                {-68.0F, 0.0F},
+                {68.0F, 0.0F},
                 {0.0F, -18.0F}
         };
         Map<Long, BlockObservation> observed = new LinkedHashMap<>();

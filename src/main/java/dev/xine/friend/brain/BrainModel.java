@@ -95,6 +95,7 @@ record EntityObservation(
         double distance,
         boolean visible,
         boolean peripheral,
+        boolean lookingAtSelf,
         long observedAtTick
 ) {
     EntityObservation {
@@ -666,7 +667,8 @@ final class GoalSelector {
             MotivationState motivation,
             Set<UUID> newlyObserved,
             Goal currentGoal,
-            RelationshipSystem relationships
+            RelationshipSystem relationships,
+            NeuralPolicy.NeuralDecision neural
     ) {
         SelfState self = frame.self();
         List<EntityObservation> entities = frame.entities();
@@ -697,11 +699,16 @@ final class GoalSelector {
                 .filter(entity -> entity.visible() && entity.kind() == EntityKind.PLAYER)
                 .filter(entity -> entity.distance() < 20.0D)
                 .filter(entity -> relationships.avoidance(entity.id()) < 0.85D)
+                .filter(entity -> entity.lookingAtSelf()
+                        || (entity.distance() <= 6.0D && neural.socialDrive() > 0.48F)
+                        || (entity.distance() <= 14.0D
+                        && relationships.familiarity(entity.id()) > 0.15D
+                        && neural.socialDrive() > 0.72F))
                 .min(Comparator.comparingDouble(EntityObservation::distance));
 
         if (player.isPresent()) {
             EntityObservation target = player.get();
-            GoalType type = target.distance() > 4.5D
+            GoalType type = target.distance() > 5.5D
                     ? GoalType.APPROACH_PLAYER
                     : GoalType.SOCIALIZE;
             double relationshipBias = relationships.familiarity(target.id()) * 6.0D
@@ -724,7 +731,7 @@ final class GoalSelector {
                 .filter(entity -> entity.distance() < 16.0D)
                 .min(Comparator.comparingDouble(EntityObservation::distance));
 
-        if (novelEntity.isPresent() && motivation.curiosity() > 0.25D) {
+        if (novelEntity.isPresent() && neural.curiosityDrive() > 0.55F) {
             EntityObservation target = novelEntity.get();
             return Optional.of(new Goal(
                     GoalType.OBSERVE, target.id(), target.position(), 29, frame.gameTick() + 90L,
@@ -738,7 +745,7 @@ final class GoalSelector {
             return Optional.of(currentGoal);
         }
 
-        if (motivation.curiosity() > 0.72D && frame.gameTick() % 40L == 0L) {
+        if (neural.curiosityDrive() > 0.60F && frame.gameTick() % 240L == 0L) {
             SplittableRandom random = new SplittableRandom(this.seed ^ (frame.gameTick() / 100L));
             double angle = random.nextDouble(0.0D, Math.PI * 2.0D);
             double radius = random.nextDouble(7.0D, 15.0D);
@@ -889,7 +896,9 @@ record MotorCommand(
         float lookYaw,
         float lookPitch,
         UUID focusEntityId,
-        String description
+        String description,
+        boolean hasMovementTarget,
+        float movementYaw
 ) {
     MotorCommand {
         forward = clamp(forward);
@@ -900,7 +909,7 @@ record MotorCommand(
 
     static MotorCommand idle(String description) {
         return new MotorCommand(0.0F, 0.0F, false, false, false,
-                false, 0.0F, 0.0F, null, description);
+                false, 0.0F, 0.0F, null, description, false, 0.0F);
     }
 
     private static float clamp(float value) {
@@ -939,9 +948,7 @@ final class PlanExecutor {
             return new PlanExecution(command, plan.isFinished(), false);
         }
 
-        MotorCommand command = focus
-                .map(entity -> this.lookAt(frame.self(), entity, "Waiting while attending to the surroundings"))
-                .orElseGet(() -> MotorCommand.idle("Waiting"));
+        MotorCommand command = MotorCommand.idle("Waiting");
         if (plan.tickCurrentStep() >= step.durationTicks()) {
             plan.advance();
         }
@@ -977,15 +984,21 @@ final class PlanExecutor {
         float yawError = wrapDegrees(desiredYaw - frame.self().yaw());
         double verticalDifference = targetPosition.y() + 0.8D - frame.self().position().y() - 1.0D;
         float desiredPitch = (float) -Math.toDegrees(Math.atan2(verticalDifference, Math.max(0.1D, distance)));
-        float forward = Math.abs(yawError) <= 58.0F ? 1.0F : 0.0F;
+        float absoluteYawError = Math.abs(yawError);
+        float forward = absoluteYawError <= 65.0F ? 0.9F
+                : absoluteYawError <= 108.0F ? 0.22F : 0.0F;
+        float strafe = absoluteYawError > 18.0F && absoluteYawError <= 72.0F
+                ? Math.copySign(0.14F, yawError)
+                : 0.0F;
         boolean sprint = plan.goal().type() == GoalType.EXPLORE
                 && distance > 13.0D
                 && Math.abs(yawError) < 15.0F;
 
         return new PlanExecution(new MotorCommand(
-                forward, 0.0F, false, false, sprint, true, desiredYaw, desiredPitch,
+                forward, strafe, false, false, sprint, false, desiredYaw, desiredPitch,
                 targetEntity == null ? null : targetEntity.id(),
-                plan.goal().type() == GoalType.ESCAPE ? "Creating distance from danger" : "Moving toward a chosen point"
+                plan.goal().type() == GoalType.ESCAPE ? "Creating distance from danger" : "Moving toward a chosen point",
+                true, desiredYaw
         ), false, false);
     }
 
@@ -995,7 +1008,8 @@ final class PlanExecutor {
         float yaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
         float pitch = (float) -Math.toDegrees(Math.atan2(difference.y() - 0.5D, horizontal));
         return new MotorCommand(
-                0.0F, 0.0F, false, false, false, true, yaw, pitch, target.id(), description
+                0.0F, 0.0F, false, false, false, true, yaw, pitch, target.id(), description,
+                false, 0.0F
         );
     }
 

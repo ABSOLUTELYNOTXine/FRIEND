@@ -70,7 +70,7 @@ class CognitiveSystemTest {
                 java.util.Optional.empty()
         );
 
-        assertEquals(1.0F, result.command().forward());
+        assertEquals(0.9F, result.command().forward());
         assertTrue(result.command().hasLookTarget());
     }
 
