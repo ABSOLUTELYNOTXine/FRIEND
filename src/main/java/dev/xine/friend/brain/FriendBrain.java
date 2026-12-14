@@ -222,6 +222,7 @@ public final class FriendBrain {
         root.put("WorkingMemory", this.workingMemory.saveState());
         root.put("AmbientGaze", this.ambientGaze.saveState());
         root.put("NeuralPolicy", this.neuralPolicy.saveState());
+        root.put("GoalSelector", this.goalSelector.saveState());
 
         if (this.currentGoal != null) {
             CompoundTag goal = new CompoundTag();
@@ -267,6 +268,9 @@ public final class FriendBrain {
         }
         if (root.contains("NeuralPolicy", Tag.TAG_COMPOUND)) {
             this.neuralPolicy.loadState(root.getCompound("NeuralPolicy"));
+        }
+        if (root.contains("GoalSelector", Tag.TAG_COMPOUND)) {
+            this.goalSelector.loadState(root.getCompound("GoalSelector"));
         }
 
         this.currentGoal = null;

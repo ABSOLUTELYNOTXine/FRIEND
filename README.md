@@ -1,26 +1,43 @@
-
 # FRIEND
 
-FRIEND is a Forge 1.20.1 / Java 17 project for one autonomous, player-shaped presence in a Minecraft world. Its visible identity is an ordinary player profile named Steve using the default Steve appearance.
+FRIEND is a Forge 1.20.1 / Java 17 project for an autonomous player-shaped presence in a Minecraft world. Its identity is a stable random nickname, and its appearance can be loaded from a public Mojang profile with the default Steve texture as a fallback.
 
-The goal is not to make another mob that stares at the nearest player. FRIEND should perceive a limited part of the world, remember what it has actually observed, choose its own activities, and express decisions through ordinary Minecraft movement and actions.
+The goal is not to make another mob that stares at the nearest player. FRIEND should perceive part of the world, remember what it has actually observed, choose its own activities, and express decisions through ordinary Minecraft movement and actions.
 
 ## Current implementation
 
-- The body is now a `ServerPlayer` registered through the server player list, rather than a summonable custom mob. It uses an embedded network channel so normal server-player registration can be exercised without a real second client.
-- The old `friend:silent_player` entity registration and renderer are removed. There is no FRIEND entity type to spawn with `/summon`.
-- The brain uses a small recurrent neural policy: 26 sensory inputs, 24 stateful neurons, recurrent connections, and 8 action-related outputs. Neuron state is saved with the brain.
-- Initial synaptic weights are manually authored engineering priors. This is a recurrent neural controller, not a trained model. Human-like behaviour still requires measured traces, calibration, and later training.
+- The body is a `ServerPlayer` registered through the server player list, rather than a summonable custom mob.
+- A dedicated embedded serverbound connection is created for the fake player. The mod explicitly ticks its packet listener on the server tick because the embedded channel is not in the regular server socket connection list.
+- Outgoing packets to the fake client are discarded after successful send callbacks, avoiding an unconsumed outbound packet queue.
+- The body is kept in survival mode, with flight disabled, gravity enabled, and server-side fall checks enabled.
+- Nicknames are assembled from readable word pairs, for example `MossyFox`, `RiverOtter`, or `CopperMiner`. The name is persisted per world and checked against players currently online.
+- A signed skin texture may be fetched asynchronously from a small pool of public Mojang profile sources. The texture property is cached in world data. If no source resolves or the server has no internet connection, the default Steve skin remains.
+- The source accounts are associated with classic skin uploads from around 2016. Mojang only provides their current profile texture, not an archive of the exact 2016 upload, so an old uploader's present-day skin may be different.
+- The brain uses a small recurrent neural policy: 26 sensory inputs, 24 stateful neurons, recurrent connections, and 8 action-related outputs. Neuron state and the wandering schedule are saved with the brain.
+- The initial neural weights are manually authored engineering priors. This is a recurrent neural controller, not a trained model.
 - Perception includes visible entities, whether a visible player appears to be looking at FRIEND, health, movement state, weather/time, and a sparse set of visible block rays.
-- Looking direction and movement direction are separate. The motor smooths forward/strafe input and rotation instead of turning the whole body whenever gaze changes.
-- The policy no longer treats every visible player as an automatic follow target. Social approach is conditional on social cues and distance.
-- Memories, relationship state, neural hidden state, attention and motivation values are persisted.
+- Looking direction and movement direction are separate. The motor smooths forward/strafe input and rotation.
+- When social and safety goals are quiet, the planner schedules short random walks after variable pauses instead of relying on a rare modulo-tick trigger.
+
+## Diagnostics
+
+The server log includes structured FRIEND records:
+
+- `[FRIEND_SPAWN]` for generated identity, spawn position, game mode, cached skin state, and connection state.
+- `[FRIEND_SKIN]` for public profile lookup, skin application, or fallback.
+- `[FRIEND_DECISION]` when the selected goal, focus, or action description changes.
+- `[FRIEND_TRACE]` periodically with coordinates, velocity, input, grounded state, fall distance, gravity, collision flags, health, and connection listener.
+- `[FRIEND_MOTION_STALLED]` when the brain requests movement but position does not change.
+- `[FRIEND_DAMAGE]` for accepted and rejected damage attempts.
+- `[FRIEND_CONNECTION_ERROR]` if servicing the fake connection throws.
+
+See [Diagnostics](docs/DIAGNOSTICS.md) for what to extract from `logs/latest.log`. The log records chosen goals and action rationales, not a fabricated private monologue.
 
 ## Honest limitations
 
-This is still an early prototype. A successful Java build does not establish that the player registration, TAB display, movement, or navigation behaves correctly in a real client. Those need in-game validation.
+A successful Java build does not prove that player registration, damage, gravity, movement, or skin rendering behaves correctly in a real client. Those still need in-game validation. Local obstacle response is not global pathfinding; stairs, doors, water, cliffs, and complicated terrain remain weak points.
 
-The recurrent controller is not a general language model. It cannot yet answer arbitrary questions or hold an open-ended conversation. That requires a separate language model provider and a safe asynchronous integration. The current action set also does not implement full inventory use, mining, block placement, crafting, eating, combat, sound perception, or global obstacle-aware pathfinding.
+The recurrent controller is not a general language model. It cannot answer arbitrary questions or hold open-ended conversation. Full inventory use, mining, block placement, crafting, eating, combat, sound perception, and learned human motion are not implemented.
 
 ## Build
 
@@ -38,6 +55,7 @@ GitHub Actions uses Windows Server 2022, Temurin 17, and Gradle 8.1.1.
 - [Cognitive system](docs/COGNITIVE_SYSTEM.md)
 - [Neural policy](docs/NEURAL_POLICY.md)
 - [Human motor](docs/HUMAN_MOTOR.md)
+- [Diagnostics](docs/DIAGNOSTICS.md)
 - [Reaction model](docs/REACTION_MODEL.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Test plan](docs/TEST_PLAN.md)

@@ -1,34 +1,109 @@
 package dev.xine.friend.entity;
 
-import com.mojang.authlib.GameProfile;
+import com.mojang.logging.LogUtils;
 import dev.xine.friend.brain.BrainOutput;
 import dev.xine.friend.brain.FriendBrain;
 import dev.xine.friend.brain.MinecraftPerception;
+import dev.xine.friend.lifecycle.FriendConnection;
 import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.PlayerMotor;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
 
+import java.util.Objects;
 import java.util.UUID;
 
 public final class FriendPlayer extends ServerPlayer {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
     private final PlayerMotor playerMotor = new PlayerMotor();
+    private final FriendConnection friendConnection = new FriendConnection();
     private final UUID agentId;
+
     private FriendBrain brain;
     private boolean jumpWasPressed;
+    private BrainOutput lastBrainOutput;
+    private InputFrame lastInput = InputFrame.IDLE;
+    private String lastDecisionSignature = "";
+    private Vec3 previousTracePosition;
+    private long lastTraceTick = Long.MIN_VALUE;
+    private long lastStallWarningTick = Long.MIN_VALUE;
 
-    public FriendPlayer(MinecraftServer server, ServerLevel level, GameProfile profile) {
+    public FriendPlayer(MinecraftServer server, ServerLevel level, com.mojang.authlib.GameProfile profile) {
         super(server, level, profile);
         this.agentId = profile.getId();
         this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
-        this.setInvulnerable(false);
+        this.applySurvivalPhysicsDefaults();
     }
 
     public UUID getAgentId() {
         return this.agentId;
+    }
+
+    public FriendConnection getFriendConnection() {
+        return this.friendConnection;
+    }
+
+    public BrainOutput getLastBrainOutput() {
+        return this.lastBrainOutput;
+    }
+
+    public InputFrame getLastInput() {
+        return this.lastInput;
+    }
+
+    public void applySurvivalPhysicsDefaults() {
+        this.setGameMode(GameType.SURVIVAL);
+        this.setInvulnerable(false);
+        this.setNoGravity(false);
+        this.noPhysics = false;
+        this.getAbilities().invulnerable = false;
+        this.getAbilities().mayfly = false;
+        this.getAbilities().flying = false;
+        this.getAbilities().mayBuild = true;
+        this.onUpdateAbilities();
+    }
+
+    public void tickFriendConnection() {
+        this.friendConnection.tick();
+    }
+
+    @Override
+    public boolean canBeCollidedWith() {
+        return this.isAlive() && !this.isSpectator() && !this.isRemoved();
+    }
+
+    @Override
+    protected void checkFallDamage(double y, boolean onGround, BlockState state, BlockPos pos) {
+        this.doCheckFallDamage(0.0D, y, 0.0D, onGround);
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        float healthBefore = this.getHealth();
+        boolean accepted = super.hurt(source, amount);
+        LOGGER.info(
+                "[FRIEND_DAMAGE] name={} source={} amount={} accepted={} health={}->{} alive={} invulnerable={} spectator={}",
+                this.getGameProfile().getName(),
+                source.getMsgId(),
+                amount,
+                accepted,
+                healthBefore,
+                this.getHealth(),
+                this.isAlive(),
+                this.isInvulnerable(),
+                this.isSpectator()
+        );
+        return accepted;
     }
 
     @Override
@@ -36,6 +111,8 @@ public final class FriendPlayer extends ServerPlayer {
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
             BrainOutput brainOutput = this.brain.tick(MinecraftPerception.capture(this, serverLevel));
             InputFrame input = brainOutput.inputFrame();
+            this.lastBrainOutput = brainOutput;
+            this.lastInput = input;
 
             if (brainOutput.hasLookTarget()) {
                 this.playerMotor.setLookTarget(brainOutput.lookYaw(), brainOutput.lookPitch());
@@ -72,6 +149,105 @@ public final class FriendPlayer extends ServerPlayer {
         if (!this.level().isClientSide) {
             this.setYBodyRot(this.getYRot());
         }
+    }
+
+    public void traceDiagnostics(long serverTick) {
+        if (this.isRemoved() || serverTick == this.lastTraceTick) {
+            return;
+        }
+
+        String goal = this.lastBrainOutput == null ? "none" : String.valueOf(this.lastBrainOutput.activeGoal());
+        String decision = this.lastBrainOutput == null ? "no-brain-output" : this.lastBrainOutput.internalDecision();
+        String focus = this.lastBrainOutput == null || this.lastBrainOutput.focusEntityId() == null
+                ? "none"
+                : this.lastBrainOutput.focusEntityId().toString();
+        String signature = goal + "|" + decision + "|" + focus;
+
+        if (!Objects.equals(signature, this.lastDecisionSignature)) {
+            LOGGER.info(
+                    "[FRIEND_DECISION] name={} tick={} goal={} focus={} waitingForReaction={} reason={} moveTarget={} moveYaw={} inputForward={} inputStrafe={} jump={} sprint={}",
+                    this.getGameProfile().getName(),
+                    serverTick,
+                    goal,
+                    focus,
+                    this.lastBrainOutput != null && this.lastBrainOutput.waitingForReaction(),
+                    decision,
+                    this.lastBrainOutput != null && this.lastBrainOutput.hasMovementTarget(),
+                    this.lastBrainOutput == null ? 0.0F : this.lastBrainOutput.movementYaw(),
+                    this.lastInput.forward(),
+                    this.lastInput.strafe(),
+                    this.lastInput.jump(),
+                    this.lastInput.sprint()
+            );
+            this.lastDecisionSignature = signature;
+        }
+
+        if (this.lastTraceTick != Long.MIN_VALUE && serverTick - this.lastTraceTick < 20L) {
+            return;
+        }
+
+        Vec3 position = this.position();
+        Vec3 velocity = this.getDeltaMovement();
+        double moved = this.previousTracePosition == null ? 0.0D : this.previousTracePosition.distanceTo(position);
+        boolean tryingToMove = Math.abs(this.lastInput.forward()) > 0.08F
+                || Math.abs(this.lastInput.strafe()) > 0.08F;
+        String listener = this.friendConnection.getPacketListener() == null
+                ? "none"
+                : this.friendConnection.getPacketListener().getClass().getSimpleName();
+
+        LOGGER.info(
+                "[FRIEND_TRACE] name={} tick={} pos=({},{},{}) velocity=({},{},{}) moved20={} goal={} action={} input=({},{}) jump={} grounded={} fallDistance={} noGravity={} noPhysics={} hCollision={} vCollision={} health={} hurtTime={} pickable={} spectator={} connectionOpen={} listener={}",
+                this.getGameProfile().getName(),
+                serverTick,
+                round(position.x),
+                round(position.y),
+                round(position.z),
+                round(velocity.x),
+                round(velocity.y),
+                round(velocity.z),
+                round(moved),
+                goal,
+                decision,
+                round(this.lastInput.forward()),
+                round(this.lastInput.strafe()),
+                this.lastInput.jump(),
+                this.onGround(),
+                round(this.fallDistance),
+                this.isNoGravity(),
+                this.noPhysics,
+                this.horizontalCollision,
+                this.verticalCollision,
+                round(this.getHealth()),
+                this.hurtTime,
+                this.canBeCollidedWith(),
+                this.isSpectator(),
+                this.friendConnection.isConnected(),
+                listener
+        );
+
+        if (tryingToMove && moved < 0.015D && this.onGround()
+                && serverTick - this.lastStallWarningTick >= 80L) {
+            LOGGER.warn(
+                    "[FRIEND_MOTION_STALLED] name={} tick={} forward={} strafe={} horizontalCollision={} verticalCollision={} pos=({},{},{})",
+                    this.getGameProfile().getName(),
+                    serverTick,
+                    this.lastInput.forward(),
+                    this.lastInput.strafe(),
+                    this.horizontalCollision,
+                    this.verticalCollision,
+                    round(position.x),
+                    round(position.y),
+                    round(position.z)
+            );
+            this.lastStallWarningTick = serverTick;
+        }
+
+        this.previousTracePosition = position;
+        this.lastTraceTick = serverTick;
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 1000.0D) / 1000.0D;
     }
 
     @Override

@@ -1,10 +1,14 @@
 package dev.xine.friend.lifecycle;
 
+import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.UUID;
+import java.util.SplittableRandom;
 
 public final class AgentWorldData extends SavedData {
     private static final String DATA_NAME = "friend_agent";
@@ -13,6 +17,10 @@ public final class AgentWorldData extends SavedData {
     private UUID bodyId;
     private String dimension = "";
     private boolean initialized;
+    private String playerName = "";
+    private String skinSource = "";
+    private String skinValue = "";
+    private String skinSignature = "";
 
     private static UUID createAgentId() {
         UUID generated = UUID.randomUUID();
@@ -41,6 +49,10 @@ public final class AgentWorldData extends SavedData {
 
         data.dimension = tag.getString("Dimension");
         data.initialized = tag.getBoolean("Initialized");
+        data.playerName = tag.getString("PlayerName");
+        data.skinSource = tag.getString("SkinSource");
+        data.skinValue = tag.getString("SkinValue");
+        data.skinSignature = tag.getString("SkinSignature");
         return data;
     }
 
@@ -52,6 +64,10 @@ public final class AgentWorldData extends SavedData {
         }
         tag.putString("Dimension", this.dimension);
         tag.putBoolean("Initialized", this.initialized);
+        tag.putString("PlayerName", this.playerName);
+        tag.putString("SkinSource", this.skinSource);
+        tag.putString("SkinValue", this.skinValue);
+        tag.putString("SkinSignature", this.skinSignature);
         return tag;
     }
 
@@ -69,6 +85,66 @@ public final class AgentWorldData extends SavedData {
 
     public boolean isInitialized() {
         return this.initialized;
+    }
+
+    public String getOrCreatePlayerName(MinecraftServer server) {
+        if (!this.playerName.isBlank() && !this.isNameTaken(server, this.playerName)) {
+            return this.playerName;
+        }
+
+        String[] first = {
+                "Oak", "Mossy", "River", "Blue", "Rusty", "Cloud", "Silver", "Birch",
+                "Maple", "Pixel", "Quiet", "Golden", "Frost", "Sunny", "Copper", "Autumn"
+        };
+        String[] second = {
+                "Fox", "Otter", "Miner", "Builder", "Panda", "Wolf", "Crafter", "Raven",
+                "Scout", "Bunny", "Toast", "Druid", "Noodle", "Hopper", "Sparrow", "Golem"
+        };
+        SplittableRandom random = new SplittableRandom(
+                this.agentId.getMostSignificantBits() ^ Long.rotateLeft(this.agentId.getLeastSignificantBits(), 13)
+        );
+
+        for (int attempt = 0; attempt < 512; attempt++) {
+            String candidate = first[random.nextInt(first.length)] + second[random.nextInt(second.length)];
+            if (candidate.length() <= 16 && !this.isNameTaken(server, candidate)) {
+                this.playerName = candidate;
+                this.setDirty();
+                return candidate;
+            }
+        }
+
+        throw new IllegalStateException("Could not reserve a FRIEND player name");
+    }
+
+    private boolean isNameTaken(MinecraftServer server, String name) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (!player.getUUID().equals(this.agentId)
+                    && player.getGameProfile().getName().equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void applyCachedSkin(GameProfile profile) {
+        if (!this.skinValue.isBlank() && !this.skinSignature.isBlank()) {
+            profile.getProperties().put("textures", new Property("textures", this.skinValue, this.skinSignature));
+        }
+    }
+
+    public boolean hasCachedSkin() {
+        return !this.skinValue.isBlank() && !this.skinSignature.isBlank();
+    }
+
+    public String getSkinSource() {
+        return this.skinSource;
+    }
+
+    public void saveSkinProfile(String source, String value, String signature) {
+        this.skinSource = source == null ? "" : source;
+        this.skinValue = value == null ? "" : value;
+        this.skinSignature = signature == null ? "" : signature;
+        this.setDirty();
     }
 
     public void markInitialized(UUID bodyId, String dimension) {

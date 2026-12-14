@@ -1,25 +1,29 @@
 package dev.xine.friend.lifecycle;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
+import com.mojang.logging.LogUtils;
 import dev.xine.friend.FriendMod;
 import dev.xine.friend.entity.FriendPlayer;
-import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.slf4j.Logger;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = FriendMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class AgentSpawnHandler {
-    private static final String PLAYER_NAME = "Steve";
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
@@ -42,13 +46,16 @@ public final class AgentSpawnHandler {
         ServerLevel level = player.serverLevel();
         Optional<BlockPos> safePosition = SafeSpawnFinder.find(level, player);
         if (safePosition.isEmpty()) {
+            LOGGER.warn("[FRIEND_SPAWN] No safe location found for the agent near {}", player.getGameProfile().getName());
             return;
         }
 
         BlockPos position = safePosition.get();
-        GameProfile profile = new GameProfile(agentId, PLAYER_NAME);
-        FriendPlayer agent = new FriendPlayer(server, level, profile);
+        String playerName = worldData.getOrCreatePlayerName(server);
+        GameProfile profile = new GameProfile(agentId, playerName);
+        worldData.applyCachedSkin(profile);
 
+        FriendPlayer agent = new FriendPlayer(server, level, profile);
         float yaw = (float) Math.toDegrees(Math.atan2(
                 -(player.getX() - (position.getX() + 0.5D)),
                 player.getZ() - (position.getZ() + 0.5D)
@@ -57,14 +64,63 @@ public final class AgentSpawnHandler {
         agent.setYHeadRot(yaw);
         agent.setYBodyRot(yaw);
 
-        Connection connection = new Connection(PacketFlow.SERVERBOUND);
-        new EmbeddedChannel(connection);
-        server.getPlayerList().placeNewPlayer(connection, agent);
+        server.getPlayerList().placeNewPlayer(agent.getFriendConnection(), agent);
 
         agent.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
         agent.setYHeadRot(yaw);
         agent.setYBodyRot(yaw);
+        agent.applySurvivalPhysicsDefaults();
         worldData.markInitialized(agent.getUUID(), level.dimension().location().toString());
+
+        LOGGER.info(
+                "[FRIEND_SPAWN] name={} uuid={} dimension={} position=({}, {}, {}) gameMode=SURVIVAL cachedSkin={} connection={}",
+                playerName,
+                agentId,
+                level.dimension().location(),
+                position.getX() + 0.5D,
+                position.getY(),
+                position.getZ() + 0.5D,
+                worldData.hasCachedSkin(),
+                agent.getFriendConnection().isConnected()
+        );
+
+        if (!worldData.hasCachedSkin()) {
+            requestSkin(server, worldData, agent);
+        }
+    }
+
+    private static void requestSkin(MinecraftServer server, AgentWorldData worldData, FriendPlayer agent) {
+        SkinProfileFetcher.fetchRandom(agent.getAgentId().getLeastSignificantBits())
+                .whenComplete((skin, error) -> server.execute(() -> {
+                    if (error != null) {
+                        LOGGER.warn("[FRIEND_SKIN] Could not fetch a skin for {}: {}", agent.getGameProfile().getName(), error.toString());
+                        return;
+                    }
+                    if (skin == null) {
+                        LOGGER.info("[FRIEND_SKIN] No public profile found in the configured pool; keeping the default Steve skin");
+                        return;
+                    }
+                    if (server.getPlayerList().getPlayer(agent.getAgentId()) != agent) {
+                        return;
+                    }
+
+                    agent.getGameProfile().getProperties().removeAll("textures");
+                    agent.getGameProfile().getProperties().put(
+                            "textures",
+                            new Property("textures", skin.value(), skin.signature())
+                    );
+                    worldData.saveSkinProfile(skin.sourceName(), skin.value(), skin.signature());
+
+                    PlayerList playerList = server.getPlayerList();
+                    playerList.broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(agent.getUUID())));
+                    playerList.broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(agent)));
+
+                    LOGGER.info(
+                            "[FRIEND_SKIN] name={} source={} result=applied signedProfile=true",
+                            agent.getGameProfile().getName(),
+                            skin.sourceName()
+                    );
+                }));
     }
 
     private AgentSpawnHandler() {

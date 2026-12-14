@@ -657,9 +657,20 @@ record Goal(
 
 final class GoalSelector {
     private final long seed;
+    private long nextWanderTick = -1L;
 
     GoalSelector(long seed) {
         this.seed = seed;
+    }
+
+    CompoundTag saveState() {
+        CompoundTag tag = new CompoundTag();
+        tag.putLong("NextWanderTick", this.nextWanderTick);
+        return tag;
+    }
+
+    void loadState(CompoundTag tag) {
+        this.nextWanderTick = tag.getLong("NextWanderTick");
     }
 
     Optional<Goal> select(
@@ -745,22 +756,29 @@ final class GoalSelector {
             return Optional.of(currentGoal);
         }
 
-        if (neural.curiosityDrive() > 0.60F && frame.gameTick() % 240L == 0L) {
-            SplittableRandom random = new SplittableRandom(this.seed ^ (frame.gameTick() / 100L));
+        SplittableRandom random = new SplittableRandom(
+                this.seed ^ (frame.gameTick() * 0x9E3779B97F4A7C15L)
+        );
+        if (this.nextWanderTick < 0L) {
+            this.nextWanderTick = frame.gameTick() + 60L + random.nextLong(65L);
+        }
+
+        if (frame.gameTick() >= this.nextWanderTick) {
+            this.nextWanderTick = frame.gameTick() + 160L + random.nextLong(220L);
             double angle = random.nextDouble(0.0D, Math.PI * 2.0D);
-            double radius = random.nextDouble(7.0D, 15.0D);
+            double radius = random.nextDouble(4.5D, 10.5D);
             WorldVector target = self.position().add(new WorldVector(
                     Math.cos(angle) * radius, 0.0D, Math.sin(angle) * radius
             ));
             return Optional.of(new Goal(
                     GoalType.EXPLORE, null, target, 12, frame.gameTick() + 180L,
-                    "No immediate social or safety task is present; exploring is useful"
+                    "The immediate situation is quiet; taking a short, unhurried walk"
             ));
         }
 
         return Optional.of(new Goal(
                 GoalType.IDLE, null, null, 1, frame.gameTick() + 80L,
-                "No currently relevant goal is strong enough to justify movement"
+                "No immediate task is worth interrupting the current pause"
         ));
     }
 }
