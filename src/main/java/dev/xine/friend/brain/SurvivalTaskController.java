@@ -8,13 +8,17 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -23,8 +27,10 @@ import net.minecraft.nbt.CompoundTag;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -61,7 +67,16 @@ public final class SurvivalTaskController {
 
         if (skills.craftOneAffordableRecipe(actor, frame.gameTick())) {
             this.resetMining();
-            return Optional.of(MotorCommand.idle("Repeating a demonstrated crafting recipe"));
+            return Optional.of(MotorCommand.idle(
+                    "Crafted " + skills.lastAutocraftOutput() + " using a vanilla recipe"
+            ));
+        }
+
+        Optional<MotorCommand> stationPlacement =
+                this.tickCraftingStationPlacement(actor, frame, skills, level);
+        if (stationPlacement.isPresent()) {
+            this.resetMining();
+            return stationPlacement;
         }
 
         List<WorldSkillMemory.BlueprintBlock> blueprint = skills.latestBlueprint();
@@ -76,6 +91,114 @@ public final class SurvivalTaskController {
         }
 
         return this.tickMining(actor, demonstrator, frame, skills, level);
+    }
+
+    private Optional<MotorCommand> tickCraftingStationPlacement(
+            ServerPlayer actor,
+            PerceptionFrame frame,
+            WorldSkillMemory skills,
+            ServerLevel level
+    ) {
+        Item stationItem;
+        Block expectedBlock;
+        String stationName;
+
+        if (skills.needsCraftingTablePlacement(actor)) {
+            stationItem = Items.CRAFTING_TABLE;
+            expectedBlock = Blocks.CRAFTING_TABLE;
+            stationName = "crafting_table";
+        } else if (skills.needsFurnacePlacement(actor)) {
+            stationItem = Items.FURNACE;
+            expectedBlock = Blocks.FURNACE;
+            stationName = "furnace";
+        } else {
+            return Optional.empty();
+        }
+
+        int inventorySlot = findInventoryItem(actor, stationItem);
+        if (inventorySlot < 0) return Optional.empty();
+
+        SupportHit support = findAdjacentStationSupport(actor, level);
+        if (support == null) {
+            LOGGER.debug("[FRIEND_STATION] station={} result=no_safe_adjacent_surface", stationName);
+            return Optional.empty();
+        }
+
+        int hotbarSlot = inventorySlot;
+        if (inventorySlot >= 9) {
+            hotbarSlot = findEmptyHotbarSlot(actor);
+            if (hotbarSlot < 0) hotbarSlot = actor.getInventory().selected;
+            if (!swapInventorySlotIntoHotbar(actor, inventorySlot, hotbarSlot)) {
+                LOGGER.warn("[FRIEND_STATION] station={} result=inventory_swap_failed", stationName);
+                return Optional.empty();
+            }
+        }
+
+        selectHotbarSlot(actor, hotbarSlot);
+        ItemStack held = actor.getMainHandItem();
+        if (held.isEmpty() || held.getItem() != stationItem) return Optional.empty();
+
+        BlockHitResult hit = new BlockHitResult(
+                Vec3.atCenterOf(support.position()).add(0.0D, 0.5D, 0.0D),
+                Direction.UP,
+                support.position(),
+                false
+        );
+        skills.recordAgentPlacementAttempt();
+        var result = held.useOn(new UseOnContext(actor, InteractionHand.MAIN_HAND, hit));
+        BlockPos target = support.position().above();
+        boolean placed = level.getBlockState(target).is(expectedBlock);
+        skills.recordAgentPlacementResult(placed);
+        if (result.consumesAction() && placed) {
+            actor.swing(InteractionHand.MAIN_HAND);
+            actor.inventoryMenu.broadcastChanges();
+            LOGGER.info(
+                    "[FRIEND_STATION] station={} result=placed position=({}, {}, {})",
+                    stationName,
+                    target.getX(),
+                    target.getY(),
+                    target.getZ()
+            );
+            return Optional.of(MotorCommand.idle(
+                    "Placed the " + stationName.replace('_', ' ') + " at a usable workstation"
+            ));
+        }
+
+        LOGGER.warn(
+                "[FRIEND_STATION] station={} result=placement_failed target={} held={}",
+                stationName,
+                target,
+                BuiltInRegistries.ITEM.getKey(held.getItem())
+        );
+        return Optional.of(MotorCommand.idle("Adjusting the workstation placement"));
+    }
+
+    private static int findInventoryItem(ServerPlayer actor, Item item) {
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (!stack.isEmpty() && stack.getItem() == item) return slot;
+        }
+        return -1;
+    }
+
+    private static SupportHit findAdjacentStationSupport(ServerPlayer actor, ServerLevel level) {
+        BlockPos center = actor.blockPosition();
+        for (int radius = 1; radius <= 3; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                    for (int dy = 0; dy >= -1; dy--) {
+                        BlockPos target = center.offset(dx, dy, dz);
+                        if (!level.isEmptyBlock(target)) continue;
+                        BlockPos below = target.below();
+                        if (level.getBlockState(below).isSolidRender(level, below)) {
+                            return new SupportHit(below, Direction.UP);
+                        }
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private Optional<MotorCommand> tickBlueprintBuild(
@@ -386,8 +509,10 @@ public final class SurvivalTaskController {
             ServerLevel level
     ) {
         List<String> knownBlocks = skills.miningTargetsForCurrentNeeds(actor);
-        if (knownBlocks.isEmpty()) return null;
+        boolean discoverVanillaDrops = skills.needsProgressionDropDiscovery(actor);
+        if (knownBlocks.isEmpty() && !discoverVanillaDrops) return null;
         Set<String> known = Set.copyOf(knownBlocks);
+        Map<BlockState, Boolean> usefulDropCache = new HashMap<>();
         BlockPos center = actor.blockPosition();
         BlockPos best = null;
         double bestScore = Double.POSITIVE_INFINITY;
@@ -400,7 +525,14 @@ public final class SurvivalTaskController {
             BlockState state = level.getBlockState(pos);
             if (state.isAir() || state.getDestroySpeed(level, pos) < 0.0F) continue;
             String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            if (!known.contains(blockId) || skills.wasRecentlyPlacedAt(pos.asLong())) continue;
+            boolean demonstratedDrop = known.contains(blockId);
+            boolean vanillaProgressionDrop = discoverVanillaDrops
+                    && usefulDropCache.computeIfAbsent(
+                            state,
+                            ignored -> skills.blockDropsNeededForProgression(actor, level, state, pos)
+                    );
+            if ((!demonstratedDrop && !vanillaProgressionDrop)
+                    || skills.wasRecentlyPlacedAt(pos.asLong())) continue;
             double distanceSq = actor.distanceToSqr(Vec3.atCenterOf(pos));
             if (distanceSq > 144.0D) continue;
             if (demonstrator != null && demonstrator.distanceToSqr(Vec3.atCenterOf(pos)) < 16.0D) continue;

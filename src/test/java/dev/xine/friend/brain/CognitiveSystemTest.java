@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CognitiveSystemTest {
@@ -557,6 +558,81 @@ class CognitiveSystemTest {
         assertTrue(gaze.update(frame(2L, List.of()), true).isEmpty());
         assertTrue(gaze.update(frame(3L, List.of()), false).isEmpty());
         assertTrue(gaze.update(frame(500L, List.of()), false).isPresent());
+    }
+
+    @Test
+    void survivalProgressionPrioritizesCraftingTableAndItsPlacement() {
+        assertEquals(
+                "minecraft:planks",
+                WorldSkillMemory.progressionCraftTarget(
+                        false, false, 0, 0, 0, false, false, false, false
+                )
+        );
+        assertEquals(
+                "minecraft:crafting_table",
+                WorldSkillMemory.progressionCraftTarget(
+                        false, false, 4, 0, 0, false, false, false, false
+                )
+        );
+        assertEquals(
+                "",
+                WorldSkillMemory.progressionCraftTarget(
+                        false, true, 4, 0, 0, false, false, false, false
+                )
+        );
+    }
+
+    @Test
+    void survivalProgressionBuildsWoodenPickaxeBeforeStonePickaxe() {
+        assertEquals(
+                "minecraft:stick",
+                WorldSkillMemory.progressionCraftTarget(
+                        true, false, 2, 0, 0, false, false, false, false
+                )
+        );
+        assertEquals(
+                "minecraft:wooden_pickaxe",
+                WorldSkillMemory.progressionCraftTarget(
+                        true, false, 3, 2, 0, false, false, false, false
+                )
+        );
+        assertEquals(
+                "",
+                WorldSkillMemory.progressionCraftTarget(
+                        true, false, 3, 2, 2, true, false, false, false
+                )
+        );
+        assertEquals(
+                "minecraft:stone_pickaxe",
+                WorldSkillMemory.progressionCraftTarget(
+                        true, false, 3, 2, 3, true, false, false, false
+                )
+        );
+    }
+
+    @Test
+    void survivalProgressionRequiresEightCobblestoneForFurnaceThenPlacement() {
+        assertEquals(
+                "",
+                WorldSkillMemory.progressionCraftTarget(
+                        true, false, 3, 2, 7, true, true, false, false
+                )
+        );
+        assertEquals(
+                "minecraft:furnace",
+                WorldSkillMemory.progressionCraftTarget(
+                        true, false, 3, 2, 8, true, true, false, false
+                )
+        );
+        assertEquals(
+                "",
+                WorldSkillMemory.progressionCraftTarget(
+                        true, false, 3, 2, 8, true, true, true, false
+                )
+        );
+        assertNull(WorldSkillMemory.progressionCraftTarget(
+                true, false, 3, 2, 8, true, true, false, true
+        ));
     }
 
     private static PerceptionFrame frame(long tick, List<EntityObservation> entities) {

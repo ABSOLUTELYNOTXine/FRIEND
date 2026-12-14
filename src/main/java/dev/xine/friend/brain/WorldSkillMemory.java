@@ -4,9 +4,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.ClipContext;
@@ -17,7 +20,17 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 
 
 import java.util.ArrayDeque;
@@ -28,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 
 public final class WorldSkillMemory {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int MAX_EVENTS = 96;
     private static final int MAX_PLACEMENTS = 128;
     private static final int MAX_RECIPES = 96;
@@ -64,6 +78,7 @@ public final class WorldSkillMemory {
     private long agentPlacementSuccesses;
     private long agentPlacementFailures;
     private long agentCraftSuccesses;
+    private String lastAutocraftOutput = "";
 
     public void recordBlockBreak(
             String blockId,
@@ -301,6 +316,31 @@ public final class WorldSkillMemory {
     }
 
     public List<String> miningTargetsForCurrentNeeds(ServerPlayer actor) {
+        boolean needsLogs = this.needsLogsForSurvivalProgression(actor);
+        boolean needsCobblestone = this.needsCobblestoneForSurvivalProgression(actor);
+        if (needsLogs || needsCobblestone) {
+            Map<String, Integer> supportedBlockCounts = new HashMap<>();
+            for (MiningExperience experience : this.recentMining) {
+                if (!experience.crosshairTarget() || experience.dropItem().isBlank()) continue;
+                ResourceLocation key = ResourceLocation.tryParse(experience.dropItem());
+                if (key == null) continue;
+                Item item = BuiltInRegistries.ITEM.get(key);
+                boolean usefulDrop = needsLogs
+                        && new ItemStack(item).is(ItemTags.LOGS)
+                        || needsCobblestone && item == Items.COBBLESTONE;
+                if (!usefulDrop) continue;
+                supportedBlockCounts.merge(experience.blockId(), 1, Integer::sum);
+            }
+            if (!supportedBlockCounts.isEmpty()) {
+                return supportedBlockCounts.keySet().stream()
+                        .sorted(Comparator.comparingInt(
+                                (String id) -> supportedBlockCounts.getOrDefault(id, 0)
+                        ).reversed())
+                        .toList();
+            }
+            return List.of();
+        }
+
         Map<String, Integer> missingRawItems = new HashMap<>();
 
         List<BlueprintBlock> blueprint = this.latestBlueprint();
@@ -504,38 +544,341 @@ public final class WorldSkillMemory {
     }
 
     public boolean craftOneAffordableRecipe(ServerPlayer actor, long tick) {
-        if (this.lastAutocraftTick != Long.MIN_VALUE && tick - this.lastAutocraftTick < 80L) return false;
+        if (this.lastAutocraftTick != Long.MIN_VALUE && tick - this.lastAutocraftTick < 20L) {
+            return false;
+        }
+
         boolean hasCraftingTable = hasNearbyCraftingTable(actor);
-        List<Map.Entry<String, RecipeExperience>> candidates = this.recipes.entrySet().stream()
-                .sorted(Comparator.comparingInt(entry -> countItem(actor, entry.getKey())))
+        String progressionTarget = progressionCraftTarget(actor, hasCraftingTable);
+        int gridSize = hasCraftingTable ? 3 : 2;
+
+        if (progressionTarget != null) {
+            if (progressionTarget.isBlank()) return false;
+            if (this.craftOutputFromVanillaRecipes(actor, progressionTarget, gridSize, tick)) {
+                return true;
+            }
+            return false;
+        }
+
+        List<String> learnedOutputs = this.recipes.keySet().stream()
+                .filter(id -> {
+                    RecipeExperience experience = this.recipes.get(id);
+                    int desired = experience == null ? 4 : Math.max(4, experience.outputCount() * 4);
+                    return countItem(actor, id) < desired;
+                })
+                .sorted(Comparator.comparingInt(id -> countItem(actor, id)))
                 .toList();
-        for (Map.Entry<String, RecipeExperience> candidate : candidates) {
-            String outputId = candidate.getKey();
-            RecipeExperience recipe = candidate.getValue();
-            Item output = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(outputId));
-            if (output == Items.AIR) continue;
-            if (recipe.gridSize() > 4 && !hasCraftingTable) continue;
-            int currentOutput = countItem(actor, outputId);
-            int desiredOutput = Math.max(4, recipe.outputCount() * 4);
-            if (currentOutput >= desiredOutput) continue;
-            boolean affordable = true;
-            for (Map.Entry<String, Integer> ingredient : recipe.ingredients().entrySet()) {
-                if (countItem(actor, ingredient.getKey()) < ingredient.getValue()) {
-                    affordable = false;
+        for (String outputId : learnedOutputs) {
+            if (this.craftOutputFromVanillaRecipes(actor, outputId, gridSize, tick)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean craftOutputFromVanillaRecipes(
+            ServerPlayer actor,
+            String outputTarget,
+            int gridSize,
+            long tick
+    ) {
+        List<CraftingRecipe> availableRecipes =
+                actor.level().getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING);
+        for (CraftingRecipe recipe : availableRecipes) {
+            if (recipe.isSpecial() || !recipe.canCraftInDimensions(gridSize, gridSize)) continue;
+            ItemStack preview = recipe.getResultItem(actor.level().registryAccess());
+            if (preview.isEmpty() || !matchesCraftTarget(preview, outputTarget)) continue;
+
+            CraftingPlan plan = createCraftingPlan(actor, recipe, gridSize);
+            if (plan == null || !canStoreItem(actor, plan.result())) continue;
+            boolean remaindersFit = true;
+            for (ItemStack remainder : plan.remainingItems()) {
+                if (!remainder.isEmpty() && !canStoreItem(actor, remainder)) {
+                    remaindersFit = false;
                     break;
                 }
             }
-            if (!affordable) continue;
-            if (actor.getInventory().getFreeSlot() < 0 && currentOutput == 0) continue;
-            for (Map.Entry<String, Integer> ingredient : recipe.ingredients().entrySet()) {
-                consumeItem(actor, ingredient.getKey(), ingredient.getValue());
+            if (!remaindersFit) continue;
+
+            for (Map.Entry<Integer, Integer> consumed : plan.consumedSlots().entrySet()) {
+                ItemStack stack = actor.getInventory().getItem(consumed.getKey());
+                stack.shrink(consumed.getValue());
+                if (stack.isEmpty()) actor.getInventory().setItem(consumed.getKey(), ItemStack.EMPTY);
             }
-            actor.getInventory().add(new ItemStack(output, recipe.outputCount()));
+            for (ItemStack remainder : plan.remainingItems()) {
+                if (!remainder.isEmpty()) actor.getInventory().add(remainder.copy());
+            }
+            actor.getInventory().add(plan.result().copy());
             actor.getInventory().setChanged();
             actor.inventoryMenu.broadcastChanges();
+
+            String resultId = BuiltInRegistries.ITEM.getKey(plan.result().getItem()).toString();
             this.agentCraftSuccesses++;
             this.lastAutocraftTick = tick;
+            this.lastAutocraftOutput = resultId;
+            LOGGER.info(
+                    "[FRIEND_PROGRESS] action=craft output={} recipe={} grid={} ingredients={}",
+                    resultId,
+                    recipe.getId(),
+                    gridSize,
+                    plan.consumedSlots()
+            );
             return true;
+        }
+        return false;
+    }
+
+    private static CraftingPlan createCraftingPlan(
+            ServerPlayer actor,
+            CraftingRecipe recipe,
+            int gridSize
+    ) {
+        TransientCraftingContainer grid = new TransientCraftingContainer(
+                actor.inventoryMenu,
+                gridSize,
+                gridSize
+        );
+        Map<Integer, Integer> consumedSlots = new HashMap<>();
+        List<Ingredient> ingredients = recipe.getIngredients();
+
+        if (recipe instanceof ShapedRecipe shaped) {
+            int width = shaped.getWidth();
+            int height = shaped.getHeight();
+            if (width > gridSize || height > gridSize || ingredients.size() < width * height) {
+                return null;
+            }
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    Ingredient ingredient = ingredients.get(y * width + x);
+                    if (ingredient.getItems().length == 0) continue;
+                    int inventorySlot = findIngredientSlot(actor, ingredient, consumedSlots);
+                    if (inventorySlot < 0) return null;
+                    ItemStack source = actor.getInventory().getItem(inventorySlot);
+                    grid.setItem(y * gridSize + x, source.copyWithCount(1));
+                    consumedSlots.merge(inventorySlot, 1, Integer::sum);
+                }
+            }
+        } else {
+            int gridSlot = 0;
+            for (Ingredient ingredient : ingredients) {
+                if (ingredient.getItems().length == 0) continue;
+                while (gridSlot < gridSize * gridSize && !grid.getItem(gridSlot).isEmpty()) gridSlot++;
+                if (gridSlot >= gridSize * gridSize) return null;
+                int inventorySlot = findIngredientSlot(actor, ingredient, consumedSlots);
+                if (inventorySlot < 0) return null;
+                ItemStack source = actor.getInventory().getItem(inventorySlot);
+                grid.setItem(gridSlot++, source.copyWithCount(1));
+                consumedSlots.merge(inventorySlot, 1, Integer::sum);
+            }
+        }
+
+        if (!recipe.matches(grid, actor.level())) return null;
+        ItemStack result = recipe.assemble(grid, actor.level().registryAccess());
+        if (result.isEmpty()) return null;
+        NonNullList<ItemStack> remaining = recipe.getRemainingItems(grid);
+        return new CraftingPlan(result.copy(), Map.copyOf(consumedSlots), remaining);
+    }
+
+    private static int findIngredientSlot(
+            ServerPlayer actor,
+            Ingredient ingredient,
+            Map<Integer, Integer> reserved
+    ) {
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            int available = stack.getCount() - reserved.getOrDefault(slot, 0);
+            if (available > 0 && ingredient.test(stack)) return slot;
+        }
+        return -1;
+    }
+
+    private static boolean canStoreItem(ServerPlayer actor, ItemStack item) {
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack existing = actor.getInventory().getItem(slot);
+            if (existing.isEmpty()) return true;
+            if (ItemStack.isSameItemSameTags(existing, item)
+                    && existing.getCount() + item.getCount() <= existing.getMaxStackSize()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesCraftTarget(ItemStack result, String target) {
+        if ("minecraft:planks".equals(target)) return result.is(ItemTags.PLANKS);
+        return BuiltInRegistries.ITEM.getKey(result.getItem()).toString().equals(target);
+    }
+
+    private static String progressionCraftTarget(ServerPlayer actor, boolean hasCraftingTable) {
+        return progressionCraftTarget(
+                hasCraftingTable,
+                countItem(actor, "minecraft:crafting_table") > 0,
+                countTaggedItems(actor, ItemTags.PLANKS),
+                countItem(actor, "minecraft:stick"),
+                countItem(actor, "minecraft:cobblestone"),
+                hasAnyPickaxe(actor),
+                hasStonePickaxe(actor),
+                countItem(actor, "minecraft:furnace") > 0,
+                hasNearbyBlock(actor, Blocks.FURNACE, 6)
+        );
+    }
+
+    static String progressionCraftTarget(
+            boolean hasCraftingTable,
+            boolean hasCraftingTableItem,
+            int planks,
+            int sticks,
+            int cobblestone,
+            boolean hasAnyPickaxe,
+            boolean hasStonePickaxe,
+            boolean hasFurnaceItem,
+            boolean hasFurnacePlaced
+    ) {
+        if (!hasCraftingTable) {
+            if (hasCraftingTableItem) return "";
+            return planks >= 4 ? "minecraft:crafting_table" : "minecraft:planks";
+        }
+
+        if (!hasAnyPickaxe) {
+            if (sticks < 2) return planks >= 2 ? "minecraft:stick" : "minecraft:planks";
+            if (planks < 3) return "minecraft:planks";
+            return "minecraft:wooden_pickaxe";
+        }
+
+        if (!hasStonePickaxe) {
+            if (sticks < 2) return planks >= 2 ? "minecraft:stick" : "minecraft:planks";
+            if (cobblestone < 3) return "";
+            return "minecraft:stone_pickaxe";
+        }
+
+        if (!hasFurnacePlaced) {
+            if (hasFurnaceItem) return "";
+            if (cobblestone < 8) return "";
+            return "minecraft:furnace";
+        }
+        return null;
+    }
+
+    private static boolean hasAnyPickaxe(ServerPlayer actor) {
+        return countItem(actor, "minecraft:wooden_pickaxe") > 0
+                || hasStonePickaxe(actor);
+    }
+
+    private static boolean hasStonePickaxe(ServerPlayer actor) {
+        return countItem(actor, "minecraft:stone_pickaxe") > 0
+                || countItem(actor, "minecraft:iron_pickaxe") > 0
+                || countItem(actor, "minecraft:golden_pickaxe") > 0
+                || countItem(actor, "minecraft:diamond_pickaxe") > 0
+                || countItem(actor, "minecraft:netherite_pickaxe") > 0;
+    }
+
+    private static int countTaggedItems(ServerPlayer actor, net.minecraft.tags.TagKey<Item> tag) {
+        int count = 0;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (!stack.isEmpty() && stack.is(tag)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    public boolean needsProgressionDropDiscovery(ServerPlayer actor) {
+        return this.needsLogsForSurvivalProgression(actor)
+                || this.needsCobblestoneForSurvivalProgression(actor);
+    }
+
+    public boolean blockDropsNeededForProgression(
+            ServerPlayer actor,
+            ServerLevel level,
+            BlockState state,
+            BlockPos pos
+    ) {
+        boolean needsLogs = this.needsLogsForSurvivalProgression(actor);
+        boolean needsCobblestone = this.needsCobblestoneForSurvivalProgression(actor);
+        if (!needsLogs && !needsCobblestone) return false;
+
+        ItemStack tool = bestToolForDrops(actor, state);
+        if (state.requiresCorrectToolForDrops() && tool.isEmpty()) return false;
+        LootParams.Builder loot = new LootParams.Builder(level)
+                .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(pos))
+                .withParameter(LootContextParams.BLOCK_STATE, state)
+                .withParameter(LootContextParams.TOOL, tool)
+                .withOptionalParameter(LootContextParams.BLOCK_ENTITY, level.getBlockEntity(pos))
+                .withOptionalParameter(LootContextParams.THIS_ENTITY, actor);
+
+        for (ItemStack drop : state.getDrops(loot)) {
+            if (drop.isEmpty()) continue;
+            if (needsLogs && drop.is(ItemTags.LOGS)) return true;
+            if (needsCobblestone && drop.is(Items.COBBLESTONE)) return true;
+        }
+        return false;
+    }
+
+    private static ItemStack bestToolForDrops(ServerPlayer actor, BlockState state) {
+        ItemStack best = ItemStack.EMPTY;
+        float bestSpeed = 1.0F;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack candidate = actor.getInventory().getItem(slot);
+            if (candidate.isEmpty()) continue;
+            if (state.requiresCorrectToolForDrops() && !candidate.isCorrectToolForDrops(state)) continue;
+            float speed = candidate.getDestroySpeed(state);
+            if (speed > bestSpeed) {
+                best = candidate;
+                bestSpeed = speed;
+            }
+        }
+        return best;
+    }
+
+    private boolean needsLogsForSurvivalProgression(ServerPlayer actor) {
+        int planks = countTaggedItems(actor, ItemTags.PLANKS);
+        int logs = countTaggedItems(actor, ItemTags.LOGS);
+        int sticks = countItem(actor, "minecraft:stick");
+        if (!hasNearbyCraftingTable(actor)) {
+            return countItem(actor, "minecraft:crafting_table") == 0 && planks < 4 && logs == 0;
+        }
+        if (!hasAnyPickaxe(actor)) {
+            return sticks < 2 && planks < 2 && logs == 0
+                    || sticks >= 2 && planks < 3 && logs == 0
+                    || sticks < 2 && planks < 5 && logs == 0;
+        }
+        if (!hasStonePickaxe(actor)) {
+            return sticks < 2 && planks < 2 && logs == 0;
+        }
+        return false;
+    }
+
+    private boolean needsCobblestoneForSurvivalProgression(ServerPlayer actor) {
+        if (!hasNearbyCraftingTable(actor) || !hasAnyPickaxe(actor)) return false;
+        int cobblestone = countItem(actor, "minecraft:cobblestone");
+        if (!hasStonePickaxe(actor)) return cobblestone < 3;
+        return countItem(actor, "minecraft:furnace") == 0 && cobblestone < 8;
+    }
+
+    public String lastAutocraftOutput() {
+        return this.lastAutocraftOutput;
+    }
+
+    public boolean needsCraftingTablePlacement(ServerPlayer actor) {
+        return !hasNearbyCraftingTable(actor)
+                && countItem(actor, "minecraft:crafting_table") > 0;
+    }
+
+    public boolean needsFurnacePlacement(ServerPlayer actor) {
+        return countItem(actor, "minecraft:furnace") > 0
+                && !hasNearbyBlock(actor, Blocks.FURNACE, 6);
+    }
+
+    public boolean hasNearbyCraftingTableForAgent(ServerPlayer actor) {
+        return hasNearbyCraftingTable(actor);
+    }
+
+    private static boolean hasNearbyBlock(ServerPlayer actor, net.minecraft.world.level.block.Block block, int radius) {
+        BlockPos center = actor.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(
+                center.offset(-radius, -2, -radius),
+                center.offset(radius, 2, radius)
+        )) {
+            if (actor.level().getBlockState(pos).is(block)) return true;
         }
         return false;
     }
@@ -605,6 +948,7 @@ public final class WorldSkillMemory {
                 + " npcMine=" + this.agentMiningSuccesses + "/" + this.agentMiningAttempts + "/" + this.agentMiningFailures
                 + " npcPlace=" + this.agentPlacementSuccesses + "/" + this.agentPlacementAttempts + "/" + this.agentPlacementFailures
                 + " npcCraft=" + this.agentCraftSuccesses
+                + " lastCraft=" + this.lastAutocraftOutput
                 + " miningContext={" + this.miningContextSummary() + "}";
     }
 
@@ -636,6 +980,7 @@ public final class WorldSkillMemory {
         root.putLong("AgentPlacementSuccesses", this.agentPlacementSuccesses);
         root.putLong("AgentPlacementFailures", this.agentPlacementFailures);
         root.putLong("AgentCraftSuccesses", this.agentCraftSuccesses);
+        root.putString("LastAutocraftOutput", this.lastAutocraftOutput);
 
         CompoundTag drops = new CompoundTag();
         this.dropsByBlock.forEach((block, items) -> drops.put(block, writeCounts(items)));
@@ -747,6 +1092,7 @@ public final class WorldSkillMemory {
         this.agentPlacementSuccesses = Math.max(0L, root.getLong("AgentPlacementSuccesses"));
         this.agentPlacementFailures = Math.max(0L, root.getLong("AgentPlacementFailures"));
         this.agentCraftSuccesses = Math.max(0L, root.getLong("AgentCraftSuccesses"));
+        this.lastAutocraftOutput = root.getString("LastAutocraftOutput");
         this.dropsByBlock.clear();
         CompoundTag drops = root.getCompound("DropsByBlock");
         for (String block : drops.getAllKeys()) {
@@ -935,6 +1281,13 @@ public final class WorldSkillMemory {
     }
 
     private record PlacementExperience(String blockId, int x, int y, int z, long tick) {
+    }
+
+    private record CraftingPlan(
+            ItemStack result,
+            Map<Integer, Integer> consumedSlots,
+            NonNullList<ItemStack> remainingItems
+    ) {
     }
 
     private record RecipeExperience(

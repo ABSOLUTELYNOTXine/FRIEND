@@ -18,7 +18,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -49,6 +50,9 @@ public final class FriendPlayer extends ServerPlayer {
     private long lastPhysicsTraceTick = Long.MIN_VALUE;
     private String lastPerceptionDiagnostics = "{\"available\":false}";
     private boolean respawnScheduled;
+    private long lastDeferredMovementTick = Long.MIN_VALUE;
+    private float pendingForwardInput;
+    private float pendingStrafeInput;
 
     public FriendPlayer(MinecraftServer server, ServerLevel level, com.mojang.authlib.GameProfile profile) {
         super(server, level, profile);
@@ -56,6 +60,7 @@ public final class FriendPlayer extends ServerPlayer {
         this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
         this.loadExternalBehaviorPolicy();
         this.applySurvivalPhysicsDefaults();
+        this.refreshDimensions();
     }
 
     public UUID getAgentId() {
@@ -91,7 +96,19 @@ public final class FriendPlayer extends ServerPlayer {
         this.getAbilities().mayfly = false;
         this.getAbilities().flying = false;
         this.getAbilities().mayBuild = true;
+        this.getAbilities().setWalkingSpeed(0.1F);
+        this.getAbilities().setFlyingSpeed(0.05F);
         this.onUpdateAbilities();
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        return EntityDimensions.fixed(0.6F, 1.95F);
+    }
+
+    @Override
+    protected float getStandingEyeHeight(Pose pose, EntityDimensions dimensions) {
+        return 1.74F;
     }
 
     public void tickFriendConnection() {
@@ -99,23 +116,39 @@ public final class FriendPlayer extends ServerPlayer {
     }
 
     public void applyDeferredMovement(long serverTick) {
-        if (this.isRemoved() || !this.isAlive() || this.isPassenger() || this.respawnScheduled) {
+        if (this.isRemoved() || !this.isAlive() || this.isPassenger() || this.respawnScheduled
+                || this.lastDeferredMovementTick == serverTick) {
             return;
         }
+        this.lastDeferredMovementTick = serverTick;
 
-        Vec3 velocity = this.getDeltaMovement();
+        boolean sprintAllowed = this.lastInput.sprint()
+                && this.pendingForwardInput > 0.45F
+                && !this.lastInput.sneak()
+                && !this.isInWater()
+                && !this.isUsingItem()
+                && this.canSprint();
+        this.setShiftKeyDown(this.lastInput.sneak());
+        this.setSprinting(sprintAllowed);
+
         Vec3 before = this.position();
-        if (velocity.lengthSqr() > 1.0E-8D) {
-            this.move(MoverType.SELF, velocity);
-        }
+        Vec3 requestedInput = new Vec3(this.pendingStrafeInput, 0.0D, this.pendingForwardInput);
+        this.travel(requestedInput);
+        Vec3 after = this.position();
+        Vec3 velocity = this.getDeltaMovement();
 
         if (this.lastPhysicsTraceTick == Long.MIN_VALUE
-                || serverTick - this.lastPhysicsTraceTick >= 100L) {
-            Vec3 after = this.position();
+                || serverTick - this.lastPhysicsTraceTick >= 20L) {
             LOGGER.info(
-                    "[FRIEND_PHYSICS] name={} tick={} velocity=({},{},{}) appliedDelta=({},{},{}) grounded={} horizontalCollision={} verticalCollision={}",
+                    "[FRIEND_PHYSICS] name={} tick={} input=({},{}) sprintRequested={} sprinting={} walkSpeed={} speed={} velocity=({},{},{}) appliedDelta=({},{},{}) grounded={} inWater={} usingItem={} hunger={} horizontalCollision={} verticalCollision={}",
                     this.getGameProfile().getName(),
                     serverTick,
+                    round(this.pendingForwardInput),
+                    round(this.pendingStrafeInput),
+                    this.lastInput.sprint(),
+                    this.isSprinting(),
+                    round(this.getAbilities().getWalkingSpeed()),
+                    round(this.getSpeed()),
                     round(velocity.x),
                     round(velocity.y),
                     round(velocity.z),
@@ -123,6 +156,9 @@ public final class FriendPlayer extends ServerPlayer {
                     round(after.y - before.y),
                     round(after.z - before.z),
                     this.onGround(),
+                    this.isInWater(),
+                    this.isUsingItem(),
+                    this.getFoodData().getFoodLevel(),
                     this.horizontalCollision,
                     this.verticalCollision
             );
@@ -322,8 +358,10 @@ public final class FriendPlayer extends ServerPlayer {
                     1.0F / 20.0F
             );
 
-            this.zza = output.forwardInput();
-            this.xxa = output.strafeInput();
+            this.pendingForwardInput = output.forwardInput();
+            this.pendingStrafeInput = output.strafeInput();
+            this.zza = this.pendingForwardInput;
+            this.xxa = this.pendingStrafeInput;
             this.setYRot(output.bodyYaw());
             this.setYHeadRot(output.cameraYaw());
             this.setYBodyRot(output.bodyYaw());
