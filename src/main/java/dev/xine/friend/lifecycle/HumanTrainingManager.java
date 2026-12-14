@@ -23,8 +23,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -40,6 +43,60 @@ public final class HumanTrainingManager {
     private static final Map<UUID, Long> LAST_ACCEPTED_TICK = new HashMap<>();
     private static final Map<UUID, ArchiveWriter> ARCHIVES = new HashMap<>();
     private static final Map<UUID, PendingExperience> PENDING_EXPERIENCES = new HashMap<>();
+    private static final Map<UUID, ArrayDeque<ExperienceEvent>> EXPERIENCE_EVENTS = new HashMap<>();
+
+    public static void recordEvent(
+            ServerPlayer player,
+            String action,
+            String target,
+            String item,
+            int x,
+            int y,
+            int z,
+            String detail
+    ) {
+        if (player == null || player.getServer() == null) return;
+        AgentWorldData worldData = AgentWorldData.get(player.getServer());
+        if (!worldData.isTrainingEnabled() || !worldData.isTrainingOwner(player.getUUID())) return;
+
+        ArrayDeque<ExperienceEvent> events = EXPERIENCE_EVENTS.computeIfAbsent(
+                player.getUUID(),
+                ignored -> new ArrayDeque<>()
+        );
+        if (events.size() >= 512) events.removeFirst();
+        events.addLast(new ExperienceEvent(
+                player.serverLevel().getGameTime(),
+                normalize(action),
+                normalize(target),
+                normalize(item),
+                x,
+                y,
+                z,
+                normalize(detail)
+        ));
+    }
+
+    private static String normalize(String value) {
+        if (value == null) return "";
+        String normalized = value.trim();
+        return normalized.length() <= 512 ? normalized : normalized.substring(0, 512);
+    }
+
+    private static List<ExperienceEvent> drainEvents(UUID ownerId, long minimumTick, long maximumTick) {
+        ArrayDeque<ExperienceEvent> events = EXPERIENCE_EVENTS.get(ownerId);
+        if (events == null || events.isEmpty()) return List.of();
+        List<ExperienceEvent> result = new ArrayList<>();
+        var iterator = events.iterator();
+        while (iterator.hasNext()) {
+            ExperienceEvent event = iterator.next();
+            if (event.tick() <= maximumTick) {
+                if (event.tick() >= minimumTick) result.add(event);
+                iterator.remove();
+            }
+        }
+        if (events.isEmpty()) EXPERIENCE_EVENTS.remove(ownerId);
+        return List.copyOf(result);
+    }
 
     public static void accept(ServerPlayer sender, HumanActionPacket sample) {
         MinecraftServer server = sender.getServer();
@@ -134,6 +191,7 @@ public final class HumanTrainingManager {
                 serverTickDelta,
                 clientTickDelta,
                 continuous,
+                drainEvents(ownerId, previous.serverTick(), current.serverTick()),
                 previous.trainingExample(),
                 previous.trainedSamples(),
                 previous.trainingLoss()
@@ -162,6 +220,7 @@ public final class HumanTrainingManager {
                 0L,
                 0L,
                 false,
+                drainEvents(ownerId, pending.serverTick(), Long.MAX_VALUE),
                 pending.trainingExample(),
                 pending.trainedSamples(),
                 pending.trainingLoss()
@@ -223,18 +282,21 @@ public final class HumanTrainingManager {
         closeArchive(player.getUUID());
         LAST_SEQUENCE.remove(player.getUUID());
         LAST_ACCEPTED_TICK.remove(player.getUUID());
+        EXPERIENCE_EVENTS.remove(player.getUUID());
     }
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         Set<UUID> ownerIds = new HashSet<>(ARCHIVES.keySet());
         ownerIds.addAll(PENDING_EXPERIENCES.keySet());
+        ownerIds.addAll(EXPERIENCE_EVENTS.keySet());
         for (UUID ownerId : ownerIds) {
             finishPendingExperience(event.getServer(), ownerId);
             closeArchive(ownerId);
         }
         LAST_SEQUENCE.clear();
         LAST_ACCEPTED_TICK.clear();
+        EXPERIENCE_EVENTS.clear();
     }
 
     private static void closeArchive(UUID ownerId) {
@@ -262,6 +324,18 @@ public final class HumanTrainingManager {
     ) {
     }
 
+    private record ExperienceEvent(
+            long tick,
+            String action,
+            String target,
+            String item,
+            int x,
+            int y,
+            int z,
+            String detail
+    ) {
+    }
+
     private record TrainingArchiveRecord(
             int formatVersion,
             long serverTick,
@@ -273,6 +347,7 @@ public final class HumanTrainingManager {
             long serverTickDelta,
             long clientTickDelta,
             boolean transitionValid,
+            List<ExperienceEvent> events,
             String trainingExample,
             long trainedSamples,
             float trainingLoss
