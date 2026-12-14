@@ -72,11 +72,11 @@ jar {
     manifest {
         attributes([
                 "Specification-Title"     : mod_id,
-                "Specification-Vendor"    : "ABSOLUTELYNOTXine",
+                "Specification-Vendor"    : "Xine",
                 "Specification-Version"   : "1",
                 "Implementation-Title"    : project.name,
                 "Implementation-Version"  : project.jar.archiveVersion,
-                "Implementation-Vendor"   : "ABSOLUTELYNOTXine"
+                "Implementation-Vendor"   : "Xine"
         ])
     }
 }
