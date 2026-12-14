@@ -247,26 +247,26 @@ public final class NeuralPolicy {
     public MotorCommand modulate(MotorCommand command, NeuralDecision decision, SelfState self) {
         float forward = command.forward();
         float strafe = command.strafe();
-        boolean jump = command.jump();
 
-        if (Math.abs(forward) > 0.001F || Math.abs(strafe) > 0.001F) {
-            float gait = 0.62F + decision.movementDrive() * 0.38F;
+        if (command.hasMovementTarget()
+                && (Math.abs(forward) > 0.001F || Math.abs(strafe) > 0.001F)) {
+            float gait = 0.88F + decision.movementDrive() * 0.12F;
             forward *= gait;
             strafe *= gait;
         }
 
-        if (forward > 0.1F && decision.obstacleDrive() > 0.58F) {
-            strafe = decision.preferredSide() * (0.42F + decision.obstacleDrive() * 0.28F);
-            forward *= 0.72F;
-            jump = self.onGround() && decision.jumpDrive() > 0.78F;
-        }
+        boolean sprint = command.sprint()
+                && forward > 0.6F
+                && Math.abs(strafe) < 0.3F
+                && self.onGround()
+                && !self.inWater();
 
         return new MotorCommand(
                 forward,
                 strafe,
-                jump,
+                command.jump(),
                 command.sneak(),
-                command.sprint() && forward > 0.1F,
+                sprint,
                 command.hasLookTarget(),
                 command.lookYaw(),
                 command.lookPitch(),

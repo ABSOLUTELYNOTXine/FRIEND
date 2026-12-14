@@ -664,6 +664,10 @@ final class GoalSelector {
         this.seed = seed;
     }
 
+    long nextWanderTick() {
+        return this.nextWanderTick;
+    }
+
     CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
         tag.putLong("NextWanderTick", this.nextWanderTick);
@@ -1097,11 +1101,17 @@ final class PlanExecutor {
         float strafe = absoluteYawError > 18.0F && absoluteYawError <= 72.0F
                 ? Math.copySign(0.14F, yawError)
                 : 0.0F;
-        boolean sprint = plan.goal().type() == GoalType.EXPLORE
-                && distance > 9.0D
-                && Math.abs(yawError) < 18.0F
+        GoalType goalType = plan.goal().type();
+        double sprintDistance = goalType == GoalType.ESCAPE ? 6.0D : 9.0D;
+        boolean sprintGoal = goalType == GoalType.EXPLORE
+                || goalType == GoalType.APPROACH_PLAYER
+                || goalType == GoalType.ESCAPE;
+        boolean sprint = sprintGoal
+                && distance > sprintDistance
+                && absoluteYawError < 18.0F
                 && !steeringAroundObstacle
-                && frame.self().onGround();
+                && frame.self().onGround()
+                && !frame.self().inWater();
 
         return new PlanExecution(new MotorCommand(
                 forward, strafe, false, false, sprint, true, desiredYaw, desiredPitch,

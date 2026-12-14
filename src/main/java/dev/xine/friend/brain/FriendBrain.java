@@ -114,31 +114,43 @@ public final class FriendBrain {
         this.lastPlayerReleaseReason = this.updatePlayerEngagement(frame, motivation, neural);
 
         boolean waitingForReaction = false;
-        if (candidate != null) {
-            if (candidate.type() == GoalType.ESCAPE) {
-                if (this.currentGoal == null || !candidate.key().equals(this.currentGoal.key())) {
+        if (candidate == null) {
+            this.reactions.clear();
+        } else {
+            Optional<ReactionScheduler.ScheduledReaction> pendingBefore = this.reactions.getPending();
+            if (pendingBefore.isPresent()
+                    && !pendingBefore.get().eventKey().equals(candidate.key())) {
+                this.reactions.clear();
+            }
+
+            boolean sameGoal = this.currentGoal != null
+                    && candidate.key().equals(this.currentGoal.key());
+            boolean canReplaceCurrentGoal = this.currentGoal == null
+                    || sameGoal
+                    || candidate.priority() > this.currentGoal.priority();
+
+            if (!sameGoal && canReplaceCurrentGoal) {
+                if (candidate.type() == GoalType.ESCAPE
+                        || candidate.type() == GoalType.EXPLORE
+                        || candidate.type() == GoalType.IDLE) {
+                    this.reactions.clear();
                     this.activate(candidate, frame.gameTick());
+                } else if (this.reactions.getPending().isEmpty()) {
+                    this.scheduleCandidate(candidate, focus, frame);
                 }
-            } else if (this.currentGoal == null) {
-                this.scheduleCandidate(candidate, focus, frame);
-            } else if (!candidate.key().equals(this.currentGoal.key())
-                    && candidate.priority() > this.currentGoal.priority()) {
-                this.scheduleCandidate(candidate, focus, frame);
             }
 
             Optional<ReactionScheduler.ScheduledReaction> pending = this.reactions.getPending();
-            if (pending.isPresent()) {
-                if (pending.get().eventKey().equals(candidate.key())) {
-                    Optional<ReactionScheduler.ScheduledReaction> ready = this.reactions.pollReady(
-                            frame.gameTick() * NANOS_PER_GAME_TICK
-                    );
-                    if (ready.isPresent()) {
+            if (pending.isPresent() && pending.get().eventKey().equals(candidate.key())) {
+                Optional<ReactionScheduler.ScheduledReaction> ready = this.reactions.pollReady(
+                        frame.gameTick() * NANOS_PER_GAME_TICK
+                );
+                if (ready.isPresent()) {
+                    if (canReplaceCurrentGoal && !sameGoal) {
                         this.activate(candidate, frame.gameTick());
-                    } else {
-                        waitingForReaction = true;
                     }
-                } else if (this.currentGoal == null) {
-                    waitingForReaction = true;
+                } else {
+                    waitingForReaction = canReplaceCurrentGoal && !sameGoal;
                 }
             }
         }
@@ -463,6 +475,11 @@ public final class FriendBrain {
         appendGoalJson(json, this.lastCandidate);
         json.append(",\"activeGoal\":");
         appendGoalJson(json, this.currentGoal);
+        json.append(",\"wander\":{\"nextTick\":")
+                .append(this.goalSelector.nextWanderTick())
+                .append(",\"ticksUntil\":")
+                .append(Math.max(0L, this.goalSelector.nextWanderTick() - this.lastFrame.gameTick()))
+                .append('}');
         json.append(",\"playerEngagement\":{\"lastConfirmedTick\":")
                 .append(this.playerEngagementLastConfirmedTick)
                 .append(",\"releaseReason\":").append(GSON.toJson(this.lastPlayerReleaseReason))

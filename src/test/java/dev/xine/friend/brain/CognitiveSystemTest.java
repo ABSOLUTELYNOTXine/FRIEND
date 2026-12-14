@@ -250,6 +250,66 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void autonomousBrainStartsExploringWhenNoHigherPriorityGoalExists() {
+        FriendBrain brain = new FriendBrain(581L);
+        boolean explored = false;
+
+        for (long tick = 1L; tick <= 300L; tick++) {
+            BrainOutput output = brain.tick(frame(tick, List.of()));
+            if ("EXPLORE".equals(output.activeGoal())) {
+                assertTrue(output.hasMovementTarget());
+                assertTrue(output.inputFrame().forward() > 0.0F);
+                explored = true;
+                break;
+            }
+        }
+
+        assertTrue(explored, "A quiet world must eventually produce an autonomous exploration goal");
+    }
+
+    @Test
+    void longApproachPlayerRouteCanRequestSprint() {
+        Goal goal = new Goal(
+                GoalType.APPROACH_PLAYER,
+                null,
+                new WorldVector(0.0D, 0.0D, 18.0D),
+                42,
+                200L,
+                "follow test"
+        );
+        PlanExecution result = new PlanExecutor().execute(
+                new Planner().createPlan(goal),
+                frame(1L, List.of()),
+                Optional.empty()
+        );
+
+        assertTrue(result.command().sprint());
+    }
+
+    @Test
+    void recurrentObstacleSignalCannotReversePlannerSteering() {
+        NeuralPolicy policy = new NeuralPolicy();
+        NeuralPolicy.NeuralDecision obstacleDecision = new NeuralPolicy.NeuralDecision(
+                0.2F, 0.2F, 0.2F, 0.2F, 0.5F,
+                1.0F, 0.2F, 0.2F, -1.0F
+        );
+        MotorCommand planned = new MotorCommand(
+                0.9F, 0.14F, false, false, false,
+                true, 0.0F, 0.0F, null,
+                "planned route", true, 0.0F
+        );
+
+        MotorCommand result = policy.modulate(
+                planned,
+                obstacleDecision,
+                new SelfState(WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld")
+        );
+
+        assertTrue(result.strafe() > 0.0F);
+        assertTrue(result.strafe() < 0.14F);
+    }
+
+    @Test
     void planExecutorProducesForwardInputWhenTargetIsStraightAhead() {
         Goal goal = new Goal(
                 GoalType.EXPLORE, null, new WorldVector(0.0D, 0.0D, 12.0D),

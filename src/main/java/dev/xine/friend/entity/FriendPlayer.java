@@ -382,7 +382,7 @@ public final class FriendPlayer extends ServerPlayer {
                 : this.friendConnection.getPacketListener().getClass().getSimpleName();
 
         LOGGER.info(
-                "[FRIEND_TRACE] name={} tick={} pos=({},{},{}) velocity=({},{},{}) moved100={} goal={} action={} input=({},{}) jump={} grounded={} fallDistance={} noGravity={} noPhysics={} hCollision={} vCollision={} health={} hurtTime={} pickable={} spectator={} connectionOpen={} listener={}",
+                "[FRIEND_TRACE] name={} tick={} pos=({},{},{}) velocity=({},{},{}) moved100={} goal={} action={} input=({},{}) jump={} sprintInput={} sprinting={} grounded={} fallDistance={} noGravity={} noPhysics={} hCollision={} vCollision={} health={} hurtTime={} pickable={} spectator={} connectionOpen={} listener={}",
                 this.getGameProfile().getName(),
                 serverTick,
                 round(position.x),
@@ -397,6 +397,8 @@ public final class FriendPlayer extends ServerPlayer {
                 round(this.lastInput.forward()),
                 round(this.lastInput.strafe()),
                 this.lastInput.jump(),
+                this.lastInput.sprint(),
+                this.isSprinting(),
                 this.onGround(),
                 round(this.fallDistance),
                 this.isNoGravity(),
