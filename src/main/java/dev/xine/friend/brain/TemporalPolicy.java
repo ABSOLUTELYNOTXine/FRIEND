@@ -12,10 +12,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 import java.util.SplittableRandom;
 
 public final class TemporalPolicy {
-    private static final int FEATURE_COUNT = 160;
+    private static final int FEATURE_COUNT = 344;
     private static final int FAST_SIZE = 64;
     private static final int SLOW_SIZE = 32;
     private static final int READOUT_SIZE = FAST_SIZE + SLOW_SIZE + 1;
@@ -69,10 +70,11 @@ public final class TemporalPolicy {
     public void observeDemonstration(
             PerceptionFrame frame,
             ServerPlayer demonstrator,
-            HumanActionPacket sample
+            HumanActionPacket sample,
+            List<String> events
     ) {
         if (frame == null || demonstrator == null || sample == null) return;
-        float[] features = encode(frame, demonstrator, sample);
+        float[] features = encode(frame, demonstrator, sample, events);
         long tick = frame.gameTick();
         String dimension = frame.self().dimension();
 
@@ -117,7 +119,7 @@ public final class TemporalPolicy {
             return command;
         }
         this.inferenceTick = frame.gameTick();
-        float[] features = encode(frame, actor, null);
+        float[] features = encode(frame, actor, null, List.of());
         if (this.pendingAgentReadout != null
                 && frame.gameTick() > this.pendingAgentTick
                 && frame.gameTick() - this.pendingAgentTick <= 2L) {
@@ -239,7 +241,7 @@ public final class TemporalPolicy {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 1);
+        tag.putInt("Version", 2);
         tag.putLong("ActionSamples", this.actionSamples);
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InterfaceSamples", this.interfaceSamples);
@@ -259,7 +261,7 @@ public final class TemporalPolicy {
     }
 
     public void loadState(CompoundTag tag) {
-        if (tag == null || tag.getInt("Version") != 1) return;
+        if (tag == null || tag.getInt("Version") != 2) return;
         read(tag.getByteArray("ActionWeights"), this.actionWeights);
         read(tag.getByteArray("ActionCovariance"), this.actionCovariance);
         read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
@@ -482,7 +484,8 @@ public final class TemporalPolicy {
     private static float[] encode(
             PerceptionFrame frame,
             ServerPlayer actor,
-            HumanActionPacket sample
+            HumanActionPacket sample,
+            List<String> events
     ) {
         float[] features = new float[FEATURE_COUNT];
         var self = frame.self();
@@ -525,28 +528,29 @@ public final class TemporalPolicy {
             features[21] = sample.mouseButton() / 2.0F;
             features[22] = clamp(sample.mouseX() / (float) sample.screenWidth(), 0.0F, 1.0F);
             features[23] = clamp(sample.mouseY() / (float) sample.screenHeight(), 0.0F, 1.0F);
-            features[158] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
+            features[318] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
             encodeInventory(features, ids, counts, damage);
         } else {
             for (int slot = 0; slot < actor.getInventory().getContainerSize(); slot++) {
                 if (!actor.getInventory().getItem(slot).isEmpty()) inventoryOccupied++;
             }
             features[18] = actor.getInventory().selected / 8.0F;
-            for (int slot = 0; slot < 9; slot++) {
+            for (int slot = 0; slot < HumanActionPacket.INVENTORY_SLOT_COUNT; slot++) {
                 ItemStack stack = actor.getInventory().getItem(slot);
-                encodeItem(features, 24 + slot * 5, stack, stack.isEmpty() ? "" : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+                encodeItem(features, 24 + slot * 5, stack, stack.isEmpty() ? ""
+                        : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
             }
         }
-        features[15] = inventoryOccupied / 41.0F;
+        features[17] = inventoryOccupied / 41.0F;
 
         var entities = frame.entities().stream()
                 .sorted(Comparator.comparingDouble(EntityObservation::distance))
                 .limit(MAX_ENTITIES)
                 .toList();
-        features[69] = entities.size() / (float) MAX_ENTITIES;
+        features[229] = entities.size() / (float) MAX_ENTITIES;
         for (int i = 0; i < entities.size(); i++) {
             EntityObservation entity = entities.get(i);
-            int offset = 70 + i * 9;
+            int offset = 230 + i * 9;
             features[offset] = entity.kind().ordinal() / 3.0F;
             features[offset + 1] = (float) Math.sin(Math.toRadians(entity.position().x() - self.position().x()));
             features[offset + 2] = (float) Math.sin(Math.toRadians(entity.position().z() - self.position().z()));
@@ -561,18 +565,19 @@ public final class TemporalPolicy {
                 .sorted(Comparator.comparingDouble(BlockObservation::distance))
                 .limit(MAX_BLOCKS)
                 .toList();
-        features[133] = blocks.size() / (float) MAX_BLOCKS;
+        features[293] = blocks.size() / (float) MAX_BLOCKS;
         for (int i = 0; i < blocks.size(); i++) {
             BlockObservation block = blocks.get(i);
             BlockPos position = BlockPos.of(block.packedPosition());
-            int offset = 134 + i * 6;
+            int offset = 294 + i * 6;
             features[offset] = clamp((float) block.distance() / 12.0F, 0.0F, 1.0F);
             features[offset + 1] = clamp((position.getX() + 0.5F - (float) self.position().x()) / 12.0F, -1.0F, 1.0F);
             features[offset + 2] = clamp((position.getY() + 0.5F - (float) self.position().y()) / 12.0F, -1.0F, 1.0F);
             features[offset + 3] = clamp((position.getZ() + 0.5F - (float) self.position().z()) / 12.0F, -1.0F, 1.0F);
             encodeHash(block.blockId(), features, offset + 4);
         }
-        features[159] = actor.isSprinting() ? 1.0F : 0.0F;
+        features[319] = actor.isSprinting() ? 1.0F : 0.0F;
+        encodeEvents(features, events);
         return features;
     }
 
@@ -582,7 +587,7 @@ public final class TemporalPolicy {
             int[] counts,
             int[] damage
     ) {
-        for (int slot = 0; slot < 9; slot++) {
+        for (int slot = 0; slot < HumanActionPacket.INVENTORY_SLOT_COUNT; slot++) {
             String id = ids[slot];
             int count = counts[slot];
             ItemStack stack = stackFromRegistry(id, count, damage[slot]);
@@ -614,6 +619,38 @@ public final class TemporalPolicy {
             stack.setDamageValue(stack.getMaxDamage() - remaining);
         }
         return stack;
+    }
+
+    private static void encodeEvents(float[] features, List<String> events) {
+        if (events == null || events.isEmpty()) return;
+        int count = Math.min(64, events.size());
+        for (String event : events) {
+            if (event == null || event.isBlank()) continue;
+            int separator = event.indexOf('|');
+            String action = separator < 0 ? event : event.substring(0, separator);
+            int bucket = switch (action) {
+                case "BLOCK_BREAK" -> 0;
+                case "BLOCK_PLACE" -> 1;
+                case "BLOCK_LEFT_CLICK" -> 2;
+                case "BLOCK_RIGHT_CLICK" -> 3;
+                case "CRAFT" -> 4;
+                case "SMELT" -> 5;
+                case "ITEM_PICKUP" -> 6;
+                case "ITEM_RIGHT_CLICK" -> 7;
+                case "ITEM_USE_START" -> 8;
+                case "ITEM_USE_FINISH" -> 9;
+                case "ITEM_USE_STOP" -> 10;
+                case "ENTITY_INTERACT" -> 11;
+                case "ENTITY_INTERACT_SPECIFIC" -> 12;
+                case "COMBAT_HIT" -> 13;
+                case "ENTITY_KILL" -> 14;
+                default -> 15;
+            };
+            features[320 + bucket] = Math.min(1.0F, features[320 + bucket] + 1.0F / count);
+            int hash = event.hashCode();
+            int slot = Math.floorMod(hash, 8);
+            features[336 + slot] += (hash & 1) == 0 ? 0.125F : -0.125F;
+        }
     }
 
     private static void encodeHash(String value, float[] target, int offset) {
