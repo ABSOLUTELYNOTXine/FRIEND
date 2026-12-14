@@ -36,6 +36,8 @@ public final class SurvivalTaskController {
     private long nextMiningScanTick = Long.MIN_VALUE;
     private float miningDamage;
     private String miningBlockId = "";
+    private boolean miningMetricOpen;
+    private WorldSkillMemory miningSkillMemory;
 
     private BlockPos buildOrigin;
     private String activeBuildSignature = "";
@@ -146,8 +148,12 @@ public final class SurvivalTaskController {
                     support.position(),
                     false
             );
+            skills.recordAgentPlacementAttempt();
             var result = held.useOn(new UseOnContext(actor, InteractionHand.MAIN_HAND, hit));
-            if (result.consumesAction()) {
+            String placedId = BuiltInRegistries.BLOCK.getKey(level.getBlockState(target).getBlock()).toString();
+            boolean placedExpectedBlock = placedId.equals(block.blockId());
+            skills.recordAgentPlacementResult(placedExpectedBlock);
+            if (result.consumesAction() && placedExpectedBlock) {
                 actor.swing(InteractionHand.MAIN_HAND);
                 actor.inventoryMenu.broadcastChanges();
                 this.lastPlacementTick = frame.gameTick();
@@ -303,6 +309,9 @@ public final class SurvivalTaskController {
         if (this.miningStartedAt == Long.MIN_VALUE) {
             this.miningStartedAt = frame.gameTick();
             this.miningDamage = 0.0F;
+            skills.recordAgentMiningAttempt();
+            this.miningMetricOpen = true;
+            this.miningSkillMemory = skills;
         }
 
         if (this.lastSwingTick == Long.MIN_VALUE || frame.gameTick() - this.lastSwingTick >= 5L) {
@@ -338,6 +347,9 @@ public final class SurvivalTaskController {
                     destroyed ? "broken" : "failed",
                     frame.gameTick() - this.miningStartedAt,
                     BuiltInRegistries.ITEM.getKey(tool.getItem()));
+            skills.recordAgentMiningResult(destroyed);
+            this.miningMetricOpen = false;
+            this.miningSkillMemory = null;
             this.resetMining();
             this.nextMiningScanTick = frame.gameTick() + 12L;
             return Optional.of(MotorCommand.idle(
@@ -513,6 +525,11 @@ public final class SurvivalTaskController {
     }
 
     private void resetMining() {
+        if (this.miningMetricOpen && this.miningSkillMemory != null) {
+            this.miningSkillMemory.recordAgentMiningResult(false);
+        }
+        this.miningMetricOpen = false;
+        this.miningSkillMemory = null;
         this.miningTarget = null;
         this.miningStartedAt = Long.MIN_VALUE;
         this.miningDamage = 0.0F;
@@ -525,6 +542,7 @@ public final class SurvivalTaskController {
         tag.putLong("MiningStartedAt", this.miningStartedAt);
         tag.putLong("LastSwingTick", this.lastSwingTick);
         tag.putLong("NextMiningScanTick", this.nextMiningScanTick);
+        tag.putBoolean("MiningMetricOpen", false);
         if (this.buildOrigin != null) tag.putLong("BuildOrigin", this.buildOrigin.asLong());
         tag.putString("ActiveBuildSignature", this.activeBuildSignature);
         tag.putString("CompletedBuildSignature", this.completedBuildSignature);
@@ -537,6 +555,8 @@ public final class SurvivalTaskController {
         this.miningStartedAt = tag.getLong("MiningStartedAt");
         this.lastSwingTick = tag.getLong("LastSwingTick");
         this.nextMiningScanTick = tag.getLong("NextMiningScanTick");
+        this.miningMetricOpen = false;
+        this.miningSkillMemory = null;
         this.buildOrigin = tag.contains("BuildOrigin") ? BlockPos.of(tag.getLong("BuildOrigin")) : null;
         this.activeBuildSignature = tag.getString("ActiveBuildSignature");
         this.completedBuildSignature = tag.getString("CompletedBuildSignature");

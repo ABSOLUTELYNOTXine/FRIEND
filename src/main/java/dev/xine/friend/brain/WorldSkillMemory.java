@@ -48,6 +48,13 @@ public final class WorldSkillMemory {
     private int pendingDropY;
     private int pendingDropZ;
     private long lastAutocraftTick = Long.MIN_VALUE;
+    private long agentMiningAttempts;
+    private long agentMiningSuccesses;
+    private long agentMiningFailures;
+    private long agentPlacementAttempts;
+    private long agentPlacementSuccesses;
+    private long agentPlacementFailures;
+    private long agentCraftSuccesses;
 
     public void recordBlockBreak(String blockId, String toolId, long tick, int x, int y, int z) {
         String block = normalize(blockId);
@@ -121,6 +128,28 @@ public final class WorldSkillMemory {
             increment(this.dropsByBlock.computeIfAbsent(this.pendingDropBlock, ignored -> new HashMap<>()), item);
         }
         this.record("PICKUP", item, "", "x" + Math.max(1, count), tick, x, y, z);
+    }
+
+    public void recordAgentMiningAttempt() {
+        this.agentMiningAttempts++;
+    }
+
+    public void recordAgentMiningResult(boolean success) {
+        if (success) this.agentMiningSuccesses++;
+        else this.agentMiningFailures++;
+    }
+
+    public void recordAgentPlacementAttempt() {
+        this.agentPlacementAttempts++;
+    }
+
+    public void recordAgentPlacementResult(boolean success) {
+        if (success) this.agentPlacementSuccesses++;
+        else this.agentPlacementFailures++;
+    }
+
+    public void recordAgentCraftSuccess() {
+        this.agentCraftSuccesses++;
     }
 
     public String preferredToolFor(String blockId) {
@@ -239,6 +268,7 @@ public final class WorldSkillMemory {
             actor.getInventory().add(new ItemStack(output, recipe.outputCount()));
             actor.getInventory().setChanged();
             actor.inventoryMenu.broadcastChanges();
+            this.agentCraftSuccesses++;
             this.lastAutocraftTick = tick;
             return true;
         }
@@ -306,7 +336,10 @@ public final class WorldSkillMemory {
                 + " pickup=" + sum(this.pickedItems)
                 + " recipes=" + this.recipes.size()
                 + " sequences=" + this.sequenceCount()
-                + " buildBlocks=" + this.recentPlacements.size();
+                + " buildBlocks=" + this.recentPlacements.size()
+                + " npcMine=" + this.agentMiningSuccesses + "/" + this.agentMiningAttempts + "/" + this.agentMiningFailures
+                + " npcPlace=" + this.agentPlacementSuccesses + "/" + this.agentPlacementAttempts + "/" + this.agentPlacementFailures
+                + " npcCraft=" + this.agentCraftSuccesses;
     }
 
     public CompoundTag saveState() {
@@ -330,6 +363,13 @@ public final class WorldSkillMemory {
         root.putInt("PendingDropY", this.pendingDropY);
         root.putInt("PendingDropZ", this.pendingDropZ);
         root.putLong("LastAutocraftTick", this.lastAutocraftTick);
+        root.putLong("AgentMiningAttempts", this.agentMiningAttempts);
+        root.putLong("AgentMiningSuccesses", this.agentMiningSuccesses);
+        root.putLong("AgentMiningFailures", this.agentMiningFailures);
+        root.putLong("AgentPlacementAttempts", this.agentPlacementAttempts);
+        root.putLong("AgentPlacementSuccesses", this.agentPlacementSuccesses);
+        root.putLong("AgentPlacementFailures", this.agentPlacementFailures);
+        root.putLong("AgentCraftSuccesses", this.agentCraftSuccesses);
 
         CompoundTag drops = new CompoundTag();
         this.dropsByBlock.forEach((block, items) -> drops.put(block, writeCounts(items)));
@@ -401,6 +441,13 @@ public final class WorldSkillMemory {
         this.pendingDropY = root.getInt("PendingDropY");
         this.pendingDropZ = root.getInt("PendingDropZ");
         this.lastAutocraftTick = root.getLong("LastAutocraftTick");
+        this.agentMiningAttempts = Math.max(0L, root.getLong("AgentMiningAttempts"));
+        this.agentMiningSuccesses = Math.max(0L, root.getLong("AgentMiningSuccesses"));
+        this.agentMiningFailures = Math.max(0L, root.getLong("AgentMiningFailures"));
+        this.agentPlacementAttempts = Math.max(0L, root.getLong("AgentPlacementAttempts"));
+        this.agentPlacementSuccesses = Math.max(0L, root.getLong("AgentPlacementSuccesses"));
+        this.agentPlacementFailures = Math.max(0L, root.getLong("AgentPlacementFailures"));
+        this.agentCraftSuccesses = Math.max(0L, root.getLong("AgentCraftSuccesses"));
         this.dropsByBlock.clear();
         CompoundTag drops = root.getCompound("DropsByBlock");
         for (String block : drops.getAllKeys()) {

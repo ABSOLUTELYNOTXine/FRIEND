@@ -41,6 +41,7 @@ public final class TrainingCommandHandler {
                 + " gameplay=" + friend.getFriendBrain().learnedGameplaySampleCount()
                 + " inventory=" + friend.getFriendBrain().learnedInventorySampleCount()
                 + " loss=" + friend.getFriendBrain().learnedTrainingLoss()
+                + " policy=" + (friend.getFriendBrain().externalPolicyLoaded() ? "offline" : "online")
                 + " worldSkills={" + friend.getFriendBrain().worldSkillSummary() + "}"
                 : " model=not_loaded";
         source.sendSuccess(
