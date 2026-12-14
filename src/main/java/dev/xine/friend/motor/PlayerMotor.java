@@ -83,8 +83,8 @@ public final class PlayerMotor {
         );
         this.pendingMovementTarget = false;
 
-        float forwardRate = Math.abs(input.forward()) > Math.abs(this.forwardInput) ? 8.0F : 12.0F;
-        float strafeRate = Math.abs(input.strafe()) > Math.abs(this.strafeInput) ? 9.0F : 13.0F;
+        float forwardRate = Math.abs(input.forward()) > Math.abs(this.forwardInput) ? 5.0F : 8.0F;
+        float strafeRate = Math.abs(input.strafe()) > Math.abs(this.strafeInput) ? 5.5F : 9.0F;
         this.forwardInput = approach(this.forwardInput, input.forward(), forwardRate * dt);
         this.strafeInput = approach(this.strafeInput, input.strafe(), strafeRate * dt);
 
