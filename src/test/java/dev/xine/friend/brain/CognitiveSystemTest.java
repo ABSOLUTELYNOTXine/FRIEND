@@ -4,6 +4,7 @@ import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -50,7 +51,8 @@ class CognitiveSystemTest {
                 new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D),
                 Set.of(),
                 null,
-                new RelationshipSystem()
+                new RelationshipSystem(),
+                neural(frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D))))
         ).orElseThrow();
 
         assertEquals(GoalType.ESCAPE, goal.type());
@@ -83,12 +85,52 @@ class CognitiveSystemTest {
             EntityObservation player = new EntityObservation(
                     playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
                     new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
-                    8.0D, true, false, tick
+                    8.0D, true, false, true, tick
             );
             brain.tick(frame(tick, List.of(player)));
         }
 
         assertEquals("APPROACH_PLAYER", brain.currentGoalName().orElseThrow());
+    }
+
+    @Test
+    void brainDoesNotFollowAPlayerWhoIsNotPayingAttentionToIt() {
+        FriendBrain brain = new FriendBrain(194L);
+        UUID playerId = UUID.randomUUID();
+
+        for (long tick = 1L; tick <= 80L; tick++) {
+            EntityObservation player = new EntityObservation(
+                    playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
+                    new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
+                    8.0D, true, false, false, tick
+            );
+            brain.tick(frame(tick, List.of(player)));
+        }
+
+        assertFalse(brain.currentGoalName().filter("APPROACH_PLAYER"::equals).isPresent());
+    }
+
+    @Test
+    void recurrentPolicyStateSurvivesNbtSave() {
+        NeuralPolicy policy = new NeuralPolicy();
+        UUID zombie = UUID.randomUUID();
+        PerceptionFrame danger = frame(45L, List.of(entity(zombie, EntityKind.HOSTILE, 3.0D)));
+        MotivationState motivation = new MotivationState(0.8D, 0.2D, 0.3D, 0.1D, 0.4D);
+
+        policy.evaluate(danger, motivation, Optional.empty(), Set.of(zombie), new RelationshipSystem());
+        CompoundTag saved = policy.saveState();
+        NeuralPolicy restored = new NeuralPolicy();
+        restored.loadState(saved);
+
+        NeuralPolicy.NeuralDecision first = policy.evaluate(
+                danger, motivation, Optional.empty(), Set.of(), new RelationshipSystem()
+        );
+        NeuralPolicy.NeuralDecision second = restored.evaluate(
+                danger, motivation, Optional.empty(), Set.of(), new RelationshipSystem()
+        );
+
+        assertEquals(first.safetyDrive(), second.safetyDrive(), 0.0001F);
+        assertEquals(first.movementDrive(), second.movementDrive(), 0.0001F);
     }
 
     @Test
@@ -107,6 +149,7 @@ class CognitiveSystemTest {
                     8.0D,
                     true,
                     false,
+                    true,
                     tick
             ))));
         }
@@ -146,12 +189,12 @@ class CognitiveSystemTest {
         EntityObservation direct = new EntityObservation(
                 directId, "test:cow", "Cow", EntityKind.PASSIVE,
                 new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
-                8.0D, true, false, 21L
+                8.0D, true, false, false, 21L
         );
         EntityObservation peripheral = new EntityObservation(
                 peripheralId, "test:cow", "Cow", EntityKind.PASSIVE,
                 new WorldVector(0.0D, 0.0D, 8.0D), WorldVector.ZERO,
-                8.0D, true, true, 21L
+                8.0D, true, true, false, 21L
         );
 
         var focus = new AttentionSystem().select(
@@ -181,11 +224,21 @@ class CognitiveSystemTest {
         );
     }
 
+    private static NeuralPolicy.NeuralDecision neural(PerceptionFrame frame) {
+        return new NeuralPolicy().evaluate(
+                frame,
+                new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D),
+                Optional.empty(),
+                Set.of(),
+                new RelationshipSystem()
+        );
+    }
+
     private static EntityObservation entity(UUID id, EntityKind kind, double distance) {
         return new EntityObservation(
                 id, "test:entity", kind.name(), kind,
                 new WorldVector(0.0D, 0.0D, distance), WorldVector.ZERO,
-                distance, true, false, 20L
+                distance, true, false, false, 20L
         );
     }
 }
