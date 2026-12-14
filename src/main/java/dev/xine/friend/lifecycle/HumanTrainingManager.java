@@ -80,7 +80,7 @@ public final class HumanTrainingManager {
                     serverTick,
                     sample.clientTick(),
                     sender.getGameProfile().getName(),
-                    perception.frame().self().dimension(),
+                    sender.serverLevel().dimension().location().toString(),
                     perception.diagnosticsJson(),
                     sample,
                     trainingExample,
