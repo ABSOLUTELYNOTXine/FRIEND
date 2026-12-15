@@ -39,7 +39,7 @@ public final class TemporalPolicy {
     private static final float INITIAL_COVARIANCE = 18.0F;
     private static final int MIN_ACTION_SAMPLES = 128;
     private static final int MIN_TRANSITION_SAMPLES = 128;
-    private static final float MAX_POLICY_BLEND = 0.78F;
+    private static final float MAX_POLICY_BLEND = 0.42F;
     private static final float[] EMPTY_FEATURES = new float[FEATURE_COUNT];
 
     private final float[][] fastInput = new float[FAST_SIZE][FEATURE_COUNT];
@@ -157,7 +157,7 @@ public final class TemporalPolicy {
         float predictedForward = clamp(this.latestActionOutput[0], -1.0F, 1.0F);
         float movementBlend = command.hasMovementTarget()
                 && Math.abs(command.forward()) > 0.01F
-                ? Math.min(blend, 0.18F)
+                ? Math.min(blend, 0.08F)
                 : 0.0F;
         float forward = mix(command.forward(), predictedForward, movementBlend);
         if (command.forward() > 0.0F) {
@@ -195,8 +195,8 @@ public final class TemporalPolicy {
         boolean canBlendLearnedGaze = !hasLookTarget
                 || (command.hasMovementTarget() && command.focusEntityId() == null);
         if (canBlendLearnedGaze) {
-            float yawStep = boundedGazeStep(this.latestActionOutput[11], 3.0F, confidence);
-            float pitchStep = boundedGazeStep(this.latestActionOutput[12], 1.5F, confidence);
+            float yawStep = boundedGazeStep(this.latestActionOutput[11], 1.5F, confidence);
+            float pitchStep = boundedGazeStep(this.latestActionOutput[12], 0.75F, confidence);
             float baseYaw = hasLookTarget ? command.lookYaw() : actor.getYHeadRot();
             float basePitch = hasLookTarget ? command.lookPitch() : actor.getXRot();
             lookYaw = wrapYaw(baseYaw + yawStep);
