@@ -42,6 +42,8 @@ public final class MinecraftCompletionPlanner {
     );
 
     private static final Map<java.util.UUID, CachedObjective> OBJECTIVE_CACHE = new HashMap<>();
+    private static final Map<java.util.UUID, CachedBlockSearch> BLOCK_SEARCH_CACHE = new HashMap<>();
+    private static final long BLOCK_SEARCH_CACHE_TICKS = 10L;
 
     private MinecraftCompletionPlanner() {
     }
@@ -310,16 +312,65 @@ public final class MinecraftCompletionPlanner {
     }
 
     private static boolean hasNearbyBlock(ServerPlayer actor, Block block, int radius) {
-        if (actor == null) return false;
+        if (actor == null || block == null) return false;
+
+        long tick = actor.level().getGameTime();
         BlockPos center = actor.blockPosition();
+        String dimension = actor.level().dimension().location().toString();
+        String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
+        int levelIdentity = System.identityHashCode(actor.level());
+        java.util.UUID actorId = actor.getUUID();
+        CachedBlockSearch cached = BLOCK_SEARCH_CACHE.get(actorId);
+        if (cached != null
+                && tick >= cached.tick()
+                && tick - cached.tick() < BLOCK_SEARCH_CACHE_TICKS
+                && cached.centerPosition() == center.asLong()
+                && cached.dimension().equals(dimension)
+                && cached.blockId().equals(blockId)
+                && cached.radius() == radius
+                && cached.levelIdentity() == levelIdentity) {
+            return cached.found();
+        }
+
+        boolean found = false;
         for (BlockPos pos : BlockPos.betweenClosed(
                 center.offset(-radius, -2, -radius),
                 center.offset(radius, 2, radius)
         )) {
             BlockState state = actor.level().getBlockState(pos);
-            if (state.is(block)) return true;
+            if (state.is(block)) {
+                found = true;
+                break;
+            }
         }
-        return false;
+
+        BLOCK_SEARCH_CACHE.put(actorId, new CachedBlockSearch(
+                tick,
+                center.asLong(),
+                dimension,
+                blockId,
+                radius,
+                levelIdentity,
+                found
+        ));
+        if (BLOCK_SEARCH_CACHE.size() > 64) {
+            BLOCK_SEARCH_CACHE.entrySet().removeIf(entry ->
+                    tick - entry.getValue().tick() > 1200L
+            );
+            if (BLOCK_SEARCH_CACHE.size() > 64) BLOCK_SEARCH_CACHE.clear();
+        }
+        return found;
+    }
+
+    private record CachedBlockSearch(
+            long tick,
+            long centerPosition,
+            String dimension,
+            String blockId,
+            int radius,
+            int levelIdentity,
+            boolean found
+    ) {
     }
 
     public record Objective(
