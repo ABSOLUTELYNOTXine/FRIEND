@@ -320,7 +320,8 @@ public final class WorldSkillMemory {
         ResourceLocation key = ResourceLocation.tryParse(itemId);
         if (key == null) return false;
         Item item = BuiltInRegistries.ITEM.get(key);
-        if (item == Items.AIR || countItem(actor, itemId) >= item.getMaxStackSize()) return false;
+        if (item == Items.AIR || countItem(actor, itemId) >= item.getMaxStackSize()
+                || !hasRoomForItem(actor, item)) return false;
 
         ItemStack candidate = new ItemStack(item);
         if (candidate.isEdible() && actor.getFoodData().getFoodLevel() <= 16) {
@@ -913,6 +914,17 @@ public final class WorldSkillMemory {
                 center.offset(radius, 2, radius)
         )) {
             if (actor.level().getBlockState(pos).is(block)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasRoomForItem(ServerPlayer actor, Item item) {
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (stack.isEmpty()
+                    || (stack.is(item) && stack.getCount() < stack.getMaxStackSize())) {
+                return true;
+            }
         }
         return false;
     }

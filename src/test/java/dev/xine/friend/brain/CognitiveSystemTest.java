@@ -268,6 +268,15 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void pickupApproachRequiresVisibleUsefulItemWithinReachableRange() {
+        assertTrue(SurvivalTaskController.shouldApproachItemPickup(true, true, 3.0D));
+        assertFalse(SurvivalTaskController.shouldApproachItemPickup(false, true, 3.0D));
+        assertFalse(SurvivalTaskController.shouldApproachItemPickup(true, false, 3.0D));
+        assertFalse(SurvivalTaskController.shouldApproachItemPickup(true, true, 0.8D));
+        assertFalse(SurvivalTaskController.shouldApproachItemPickup(true, true, 13.0D));
+    }
+
+    @Test
     void itemDropObservationPreservesItemIdentityAndStackCount() {
         UUID id = UUID.randomUUID();
         EntityObservation drop = new EntityObservation(

@@ -182,22 +182,6 @@ public final class FriendBrain {
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
         }
 
-        boolean survivalTaskActive = false;
-        if (actor != null) {
-            ServerPlayer demonstrator = findTrainingDemonstrator(actor);
-            Optional<MotorCommand> survivalCommand = this.survivalTaskController.tick(
-                    actor,
-                    demonstrator,
-                    frame,
-                    this.worldSkillMemory,
-                    escapeDecision.isEmpty()
-            );
-            if (survivalCommand.isPresent()) {
-                command = survivalCommand.get();
-                survivalTaskActive = true;
-            }
-        }
-
         if (escapeDecision.isEmpty()) {
             command = this.humanBehaviorModel.applyLearnedMovement(command, frame, actor, true);
         } else {
@@ -213,8 +197,7 @@ public final class FriendBrain {
                     .orElse(progressTarget);
         }
 
-        if (survivalTaskActive) this.progressMonitor.reset();
-        boolean stuck = !survivalTaskActive && this.progressMonitor.update(
+        boolean stuck = this.progressMonitor.update(
                 frame.gameTick(),
                 this.currentGoal == null ? null : this.currentGoal.key(),
                 frame.self().position(),
@@ -253,18 +236,10 @@ public final class FriendBrain {
         if (actor != null && !escaping) {
             selectedSlot = this.humanBehaviorModel.predictSelectedHotbarSlot(frame, actor);
         }
-        boolean hostileInReach = frame.entities().stream().anyMatch(entity ->
-                entity.kind() == EntityKind.HOSTILE
-                        && entity.visible()
-                        && entity.distance() <= 5.0D
-        );
-        boolean canEat = actor != null
-                && actor.getMainHandItem().isEdible()
-                && actor.getFoodData().getFoodLevel() < 20;
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
-                !escaping && hostileInReach && this.humanBehaviorModel.predictedAttack(),
-                !escaping && canEat && this.humanBehaviorModel.predictedUse(),
+                !escaping && this.humanBehaviorModel.predictedAttack(),
+                !escaping && this.humanBehaviorModel.predictedUse(),
                 selectedSlot,
                 0.0F,
                 0.0F
@@ -283,14 +258,6 @@ public final class FriendBrain {
                 command.hasMovementTarget(),
                 command.movementYaw()
         );
-    }
-
-    private static ServerPlayer findTrainingDemonstrator(ServerPlayer actor) {
-        if (actor == null || actor.getServer() == null) return null;
-        UUID ownerId = AgentWorldData.get(actor.getServer()).getTrainingOwnerId();
-        if (ownerId == null) return null;
-        ServerPlayer owner = actor.getServer().getPlayerList().getPlayer(ownerId);
-        return owner != null && owner.serverLevel() == actor.serverLevel() ? owner : null;
     }
 
     public void learnFromHuman(MinecraftPerception.CaptureResult perception, ServerPlayer demonstrator, HumanActionPacket sample) {
@@ -465,9 +432,7 @@ public final class FriendBrain {
                     .append(entity.velocity().y()).append(',')
                     .append(entity.velocity().z()).append("],\"peripheral\":")
                     .append(entity.peripheral()).append(",\"lookingAtFriend\":")
-                    .append(entity.lookingAtSelf())
-                    .append(",\"itemId\":").append(GSON.toJson(entity.itemId()))
-                    .append(",\"itemCount\":").append(entity.itemCount());
+                    .append(entity.lookingAtSelf());
             if (entity.kind() == EntityKind.PLAYER) {
                 json.append(",\"familiarity\":").append(this.relationships.familiarity(entity.id()))
                         .append(",\"trust\":").append(this.relationships.trust(entity.id()))

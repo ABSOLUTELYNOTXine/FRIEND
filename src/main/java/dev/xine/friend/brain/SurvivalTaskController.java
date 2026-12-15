@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 public final class SurvivalTaskController {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -53,6 +54,11 @@ public final class SurvivalTaskController {
     private String activeBuildSignature = "";
     private String completedBuildSignature = "";
     private long lastPlacementTick = Long.MIN_VALUE;
+    private UUID pickupTargetId;
+    private UUID ignoredPickupId;
+    private double pickupBestDistance = Double.POSITIVE_INFINITY;
+    private long pickupLastProgressTick = Long.MIN_VALUE;
+    private long ignoredPickupUntil = Long.MIN_VALUE;
 
     public Optional<MotorCommand> tick(
             ServerPlayer actor,
@@ -63,6 +69,7 @@ public final class SurvivalTaskController {
     ) {
         if (!allowWork || !(actor.level() instanceof ServerLevel level)) {
             this.resetMining();
+            this.resetPickupTracking();
             return Optional.empty();
         }
 
@@ -108,18 +115,46 @@ public final class SurvivalTaskController {
             PerceptionFrame frame,
             WorldSkillMemory skills
     ) {
+        if (this.ignoredPickupId != null && frame.gameTick() >= this.ignoredPickupUntil) {
+            this.ignoredPickupId = null;
+            this.ignoredPickupUntil = Long.MIN_VALUE;
+        }
+
         EntityObservation target = frame.entities().stream()
                 .filter(entity -> !entity.itemId().isBlank())
-                .filter(entity -> entity.itemCount() > 0 && entity.visible())
-                .filter(entity -> entity.distance() <= 12.0D && entity.distance() > 1.45D)
-                .filter(entity -> skills.isUsefulPickup(actor, entity.itemId()))
+                .filter(entity -> entity.itemCount() > 0)
+                .filter(entity -> shouldApproachItemPickup(
+                        entity.visible(),
+                        skills.isUsefulPickup(actor, entity.itemId()),
+                        entity.distance()
+                ))
+                .filter(entity -> this.ignoredPickupId == null || !this.ignoredPickupId.equals(entity.id()))
                 .filter(entity -> demonstrator == null
                         || demonstrator.distanceToSqr(
                         new Vec3(entity.position().x(), entity.position().y(), entity.position().z())
                 ) >= 2.25D)
                 .min(Comparator.comparingDouble(EntityObservation::distance))
                 .orElse(null);
-        if (target == null) return Optional.empty();
+        if (target == null) {
+            this.resetPickupTracking();
+            return Optional.empty();
+        }
+
+        if (!target.id().equals(this.pickupTargetId)) {
+            this.pickupTargetId = target.id();
+            this.pickupBestDistance = target.distance();
+            this.pickupLastProgressTick = frame.gameTick();
+        } else if (target.distance() < this.pickupBestDistance - 0.15D) {
+            this.pickupBestDistance = target.distance();
+            this.pickupLastProgressTick = frame.gameTick();
+        } else if (frame.gameTick() - this.pickupLastProgressTick > 80L) {
+            this.ignoredPickupId = target.id();
+            this.ignoredPickupUntil = frame.gameTick() + 200L;
+            this.resetPickupTracking();
+            LOGGER.debug("[FRIEND_PICKUP] item={} result=path_abandoned reason=no_progress",
+                    target.itemId());
+            return Optional.empty();
+        }
 
         return Optional.of(this.moveToward(
                 frame,
@@ -128,6 +163,16 @@ public final class SurvivalTaskController {
                 target.position().z(),
                 "Approaching a useful dropped item: " + target.itemId()
         ));
+    }
+
+    static boolean shouldApproachItemPickup(boolean visible, boolean useful, double distance) {
+        return visible && useful && distance > 0.85D && distance <= 12.0D;
+    }
+
+    private void resetPickupTracking() {
+        this.pickupTargetId = null;
+        this.pickupBestDistance = Double.POSITIVE_INFINITY;
+        this.pickupLastProgressTick = Long.MIN_VALUE;
     }
 
     private Optional<MotorCommand> tickCraftingStationPlacement(
@@ -878,6 +923,11 @@ public final class SurvivalTaskController {
         tag.putString("ActiveBuildSignature", this.activeBuildSignature);
         tag.putString("CompletedBuildSignature", this.completedBuildSignature);
         tag.putLong("LastPlacementTick", this.lastPlacementTick);
+        if (this.pickupTargetId != null) tag.putUUID("PickupTargetId", this.pickupTargetId);
+        if (this.ignoredPickupId != null) tag.putUUID("IgnoredPickupId", this.ignoredPickupId);
+        tag.putDouble("PickupBestDistance", this.pickupBestDistance);
+        tag.putLong("PickupLastProgressTick", this.pickupLastProgressTick);
+        tag.putLong("IgnoredPickupUntil", this.ignoredPickupUntil);
         return tag;
     }
 
@@ -892,6 +942,14 @@ public final class SurvivalTaskController {
         this.activeBuildSignature = tag.getString("ActiveBuildSignature");
         this.completedBuildSignature = tag.getString("CompletedBuildSignature");
         this.lastPlacementTick = tag.getLong("LastPlacementTick");
+        this.pickupTargetId = tag.hasUUID("PickupTargetId") ? tag.getUUID("PickupTargetId") : null;
+        this.ignoredPickupId = tag.hasUUID("IgnoredPickupId") ? tag.getUUID("IgnoredPickupId") : null;
+        this.pickupBestDistance = tag.contains("PickupBestDistance")
+                ? tag.getDouble("PickupBestDistance") : Double.POSITIVE_INFINITY;
+        this.pickupLastProgressTick = tag.contains("PickupLastProgressTick")
+                ? tag.getLong("PickupLastProgressTick") : Long.MIN_VALUE;
+        this.ignoredPickupUntil = tag.contains("IgnoredPickupUntil")
+                ? tag.getLong("IgnoredPickupUntil") : Long.MIN_VALUE;
     }
 
     private record SupportHit(BlockPos position, Direction face) {

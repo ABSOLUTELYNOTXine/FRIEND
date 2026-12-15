@@ -8,7 +8,7 @@ The human demonstration recorder samples input every client tick (20 Hz). It rec
 
 Server-side observation adds nearby visible entities, self state, health, hunger, armour, velocity, dimension, biome, day time and weather. Block perception casts a 9-by-7 grid of 63 view rays from the demonstrator's exact client camera yaw and pitch. Every ray records a hit or a measured miss, angular offset, range, hit face, block identity, hardness, tool requirement, collision/fluid state and block light. This is a structured view sample, not a pixel-perfect screenshot or an omniscient world scan.
 
-World events are timestamped and attached to consecutive observation/action records: block placement and breaking, block clicks, crafting, smelting, item pickup/use, entity interaction, combat hits and kills, container open/close, and dimension changes. Visible dropped-item entities retain their concrete item ID and stack count so the skill executor can approach useful pickups rather than treating every drop as an anonymous entity. Placement records retain block ID, item ID and exact coordinates. The archive is JSONL format version 3 and preserves the next observation/action as the transition target.
+World events are timestamped and attached to consecutive observation/action records: block placement and breaking, block clicks, crafting, smelting, item pickup/use, entity interaction, combat hits and kills, container open/close, and dimension changes. Placement records retain block ID, item ID and exact coordinates. The archive is JSONL format version 3 and preserves the next observation/action as the transition target.
 
 ## Temporal policy
 
@@ -22,7 +22,7 @@ The recurrent matrices, readout weights, covariance matrices, counters, and hidd
 
 The symbolic planner still provides candidate goals, attention, memory, emergency handling and validation. The previous unconditional survival-script override has been removed. Learned motor commands are applied through PlayerMotor; attack, block mining and item use are executed through vanilla player/game-mode methods and normal reach, tool, collision and item rules.
 
-The older fixed-weight NeuralPolicy still contributes goal/motivation bias. SurvivalTaskController is the grounded skill executor: it composes demonstrated resource/drop links, learned tool preferences, recipe knowledge, and observed construction layouts into validated mining, crafting, station-placement, and building tasks. The learned policy may provide motor preferences, but it cannot issue ungrounded mining or item-use commands. MOTUS is therefore a hybrid cognitive system, not a language model or a claim of machine consciousness. The learned temporal policy is a predictive action model whose behaviour must be evaluated in actual gameplay.
+The older fixed-weight NeuralPolicy still contributes goal/motivation bias. MOTUS is therefore a hybrid cognitive system, not a language model or a claim of machine consciousness. The learned temporal policy is a predictive action model whose behaviour must be evaluated in actual gameplay.
 
 ## Observability and validation
 
