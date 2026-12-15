@@ -980,6 +980,27 @@ class CognitiveSystemTest {
         assertEquals(1, restored.recallSimilar(state, 3).size());
     }
 
+    @Test
+    void legacyDemonstrationSkillMemoryIsNotRestored() {
+        WorldSkillMemory skills = new WorldSkillMemory();
+        CompoundTag legacy = new CompoundTag();
+        legacy.putInt("Version", 1);
+        legacy.putLong("AgentMiningSuccesses", 99L);
+        legacy.putLong("AgentMiningAttempts", 120L);
+        legacy.put("MiningExperiences", new net.minecraft.nbt.ListTag());
+        legacy.put("RecentPlacements", new net.minecraft.nbt.ListTag());
+        legacy.put("Recipes", new CompoundTag());
+
+        skills.loadState(legacy);
+
+        CompoundTag saved = skills.saveState();
+        assertEquals(2, saved.getInt("Version"));
+        assertFalse(saved.contains("MiningExperiences"));
+        assertFalse(saved.contains("RecentPlacements"));
+        assertFalse(saved.contains("Recipes"));
+        assertEquals(0L, saved.getLong("AgentMiningSuccesses"));
+    }
+
     private static SelfModel.SelfSnapshot selfSnapshot(
             WorldVector position,
             double horizontalSpeed,
