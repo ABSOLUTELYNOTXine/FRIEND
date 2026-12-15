@@ -957,6 +957,50 @@ class CognitiveSystemTest {
         assertTrue(cerebellum.averagePredictionError() > 0.0D);
     }
 
+    @Test
+    void episodicMemoryRecallsSimilarSuccessfulAndFailedExperiences() {
+        EpisodicMemory memory = new EpisodicMemory();
+        float[] state = new float[BasalGangliaSystem.STATE_SIZE];
+        state[0] = 1.0F;
+        state[1] = 0.8F;
+        state[18] = 0.2F;
+        SelfModel.SelfSnapshot before = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0.0D);
+        Goal explore = new Goal(
+                GoalType.EXPLORE,
+                null,
+                new WorldVector(10.0D, 0.0D, 0.0D),
+                12,
+                200L,
+                "test exploration"
+        );
+        memory.rememberDecision(
+                state,
+                3,
+                "EXPLORE",
+                explore,
+                before,
+                10L
+        );
+        memory.observeOutcome(
+                selfSnapshot(new WorldVector(2.0D, 0.0D, 0.0D), 0.15D, 0.0F, 0.1D),
+                11L,
+                0.7D,
+                0.4D,
+                false
+        );
+
+        List<EpisodicMemory.Recall> recalls = memory.recallSimilar(state, 3);
+        assertEquals(1, recalls.size());
+        assertTrue(recalls.get(0).episode().success());
+        assertTrue(memory.actionRewardBias(state)[3] > 0.0D);
+
+        CompoundTag saved = memory.saveState();
+        EpisodicMemory restored = new EpisodicMemory();
+        restored.loadState(saved);
+        assertEquals(1L, restored.size());
+        assertEquals(1, restored.recallSimilar(state, 3).size());
+    }
+
     private static SelfModel.SelfSnapshot selfSnapshot(
             WorldVector position,
             double horizontalSpeed,
