@@ -43,6 +43,10 @@ public final class MinecraftKnowledgeBase {
     private int cookingRecipeCount;
     private int indexedIngredientCount;
 
+    public long revision() {
+        return this.lastRefreshTick;
+    }
+
     public void tick(ServerLevel level, long gameTick) {
         if (level == null) return;
         if (this.lastRefreshTick != Long.MIN_VALUE
