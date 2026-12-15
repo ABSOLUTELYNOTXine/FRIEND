@@ -449,36 +449,12 @@ public final class WorldSkillMemory {
             return "FOOD_FOR_HUNGER";
         }
 
-        if (this.needsLogsForSurvivalProgression(actor) && candidate.is(ItemTags.LOGS)) {
-            return "WOOD_FOR_CURRENT_CRAFTING_PROGRESSION";
-        }
-        if (this.needsCobblestoneForSurvivalProgression(actor) && item == Items.COBBLESTONE) {
-            return "STONE_FOR_CURRENT_TOOL_OR_STATION_GOAL";
+        if (MinecraftCompletionPlanner.isRequiredPickup(actor, itemId)) {
+            return "MATERIAL_FOR_CURRENT_MINECRAFT_COMPLETION_STAGE";
         }
 
-        int missing = this.missingRawItemsForCurrentGoals(actor).getOrDefault(itemId, 0);
-        if (missing > 0) {
-            return "MATERIAL_FOR_ACTIVE_RECIPE_OR_BUILD_GOAL:" + missing;
-        }
-
-        for (MiningExperience experience : this.recentMining) {
-            if (!experience.dropItem().equals(itemId) || !hasKnownPurpose(experience.purpose())) continue;
-            if (hasPurposePrefix(experience.purpose(), "USED_IN_CRAFT:")) {
-                return "MATERIAL_WITH_DEMONSTRATED_CRAFT_USE";
-            }
-            if (hasPurposePrefix(experience.purpose(), "USED_IN_BUILD:")) {
-                return "MATERIAL_WITH_DEMONSTRATED_BUILD_USE";
-            }
-            if (hasPurposePrefix(experience.purpose(), "REVEALS_RESOURCE:")) {
-                return "RESOURCE_FROM_A_DEMONSTRATED_MINING_CONTEXT";
-            }
-        }
-
-        Block block = Block.byItem(item);
-        if (block != Blocks.AIR && !(block instanceof FallingBlock)
-                && block.defaultBlockState().isSolidRender(actor.level(), actor.blockPosition())
-                && countSolidBuildingBlocks(actor) < 16) {
-            return "SOLID_MATERIAL_FOR_CONSTRUCTION_OR_VERTICAL_TRAVERSAL";
+        if (item == Items.ENDER_EYE && countItem(actor, "minecraft:ender_eye") < 12) {
+            return "EYE_OF_ENDER_FOR_STRONGHOLD_SEARCH";
         }
         return "";
     }
@@ -749,36 +725,16 @@ public final class WorldSkillMemory {
     }
 
     public boolean craftOneAffordableRecipe(ServerPlayer actor, long tick) {
-        if (this.lastAutocraftTick != Long.MIN_VALUE && tick - this.lastAutocraftTick < 20L) {
+        if (this.lastAutocraftTick != Long.MIN_VALUE && tick - this.lastAutocraftTick < 40L) {
             return false;
         }
 
-        boolean hasCraftingTable = hasNearbyCraftingTable(actor);
-        String progressionTarget = progressionCraftTarget(actor, hasCraftingTable);
+        boolean hasCraftingTable = hasNearbyBlock(actor, Blocks.CRAFTING_TABLE, 8);
+        String progressionTarget = MinecraftCompletionPlanner.nextCraftingTarget(actor, hasCraftingTable);
+        if (progressionTarget == null || progressionTarget.isBlank()) return false;
+
         int gridSize = hasCraftingTable ? 3 : 2;
-
-        if (progressionTarget != null) {
-            if (progressionTarget.isBlank()) return false;
-            if (this.craftOutputFromVanillaRecipes(actor, progressionTarget, gridSize, tick)) {
-                return true;
-            }
-            return false;
-        }
-
-        List<String> learnedOutputs = this.recipes.keySet().stream()
-                .filter(id -> {
-                    RecipeExperience experience = this.recipes.get(id);
-                    int desired = experience == null ? 4 : Math.max(4, experience.outputCount() * 4);
-                    return countItem(actor, id) < desired;
-                })
-                .sorted(Comparator.comparingInt(id -> countItem(actor, id)))
-                .toList();
-        for (String outputId : learnedOutputs) {
-            if (this.craftOutputFromVanillaRecipes(actor, outputId, gridSize, tick)) {
-                return true;
-            }
-        }
-        return false;
+        return this.craftOutputFromVanillaRecipes(actor, progressionTarget, gridSize, tick);
     }
 
     private boolean craftOutputFromVanillaRecipes(
@@ -987,8 +943,7 @@ public final class WorldSkillMemory {
     }
 
     public boolean needsProgressionDropDiscovery(ServerPlayer actor) {
-        return this.needsLogsForSurvivalProgression(actor)
-                || this.needsCobblestoneForSurvivalProgression(actor);
+        return !MinecraftCompletionPlanner.requiredDropIds(actor).isEmpty();
     }
 
     public boolean blockDropsNeededForProgression(
@@ -997,9 +952,8 @@ public final class WorldSkillMemory {
             BlockState state,
             BlockPos pos
     ) {
-        boolean needsLogs = this.needsLogsForSurvivalProgression(actor);
-        boolean needsCobblestone = this.needsCobblestoneForSurvivalProgression(actor);
-        if (!needsLogs && !needsCobblestone) return false;
+        java.util.Set<String> requiredDrops = MinecraftCompletionPlanner.requiredDropIds(actor);
+        if (requiredDrops.isEmpty()) return false;
 
         ItemStack tool = bestToolForDrops(actor, state);
         if (state.requiresCorrectToolForDrops() && tool.isEmpty()) return false;
@@ -1012,8 +966,8 @@ public final class WorldSkillMemory {
 
         for (ItemStack drop : state.getDrops(loot)) {
             if (drop.isEmpty()) continue;
-            if (needsLogs && drop.is(ItemTags.LOGS)) return true;
-            if (needsCobblestone && drop.is(Items.COBBLESTONE)) return true;
+            String dropId = BuiltInRegistries.ITEM.getKey(drop.getItem()).toString();
+            if (requiredDrops.contains(dropId)) return true;
         }
         return false;
     }
