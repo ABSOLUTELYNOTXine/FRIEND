@@ -2,7 +2,7 @@ package dev.xine.friend.brain;
 
 import com.google.gson.Gson;
 import dev.xine.friend.motor.InputFrame;
-import dev.xine.friend.lifecycle.AgentWorldData;
+import dev.xine.friend.motor.PlayerMotor;
 import dev.xine.friend.motor.ReactionDelayModel;
 import dev.xine.friend.motor.ReactionKind;
 import dev.xine.friend.motor.ReactionScheduler;
@@ -27,7 +27,6 @@ public final class FriendBrain {
     private final MotivationSystem motivations = new MotivationSystem();
     private final RelationshipSystem relationships = new RelationshipSystem();
     private final NeuralPolicy neuralPolicy = new NeuralPolicy();
-    private final HumanBehaviorModel humanBehaviorModel;
     private final WorldSkillMemory worldSkillMemory = new WorldSkillMemory();
     private final SurvivalTaskController survivalTaskController = new SurvivalTaskController();
     private final StructureKnowledge structureKnowledge = new StructureKnowledge();
@@ -64,11 +63,11 @@ public final class FriendBrain {
     private float lastDamageAmount;
     private SelfModel.SelfSnapshot lastSelfSnapshot;
     private boolean previousActionFailed;
+    private float[] lastActionSelectionState;
 
     public FriendBrain(long seed) {
         this.goalSelector = new GoalSelector(seed);
         this.reactions = new ReactionScheduler(new ReactionDelayModel(seed ^ 0x5DEECE66DL));
-        this.humanBehaviorModel = new HumanBehaviorModel(seed);
     }
 
     public BrainOutput tick(PerceptionFrame frame) {
@@ -299,10 +298,9 @@ public final class FriendBrain {
 
         boolean survivalTaskActive = false;
         if (actor != null) {
-            ServerPlayer demonstrator = findTrainingDemonstrator(actor);
             Optional<MotorCommand> survivalCommand = this.survivalTaskController.tick(
                     actor,
-                    demonstrator,
+                    null,
                     frame,
                     this.worldSkillMemory,
                     escapeDecision.isEmpty()
@@ -314,7 +312,16 @@ public final class FriendBrain {
         }
 
         if (escapeDecision.isEmpty()) {
-            command = this.humanBehaviorModel.applyLearnedMovement(command, frame, actor, true);
+            WorldVector desiredMovement = command.hasMovementTarget()
+                    ? new WorldVector(
+                            -Math.sin(Math.toRadians(command.movementYaw())),
+                            0.0D,
+                            Math.cos(Math.toRadians(command.movementYaw()))
+                    )
+                    : null;
+            command = this.cerebellum.refineCommand(
+                    actionSelectionState, command, this.lastSelfSnapshot, desiredMovement
+            );
         } else {
             command = this.escapeController.toCommand(frame, escapeDecision.get());
         }
@@ -366,27 +373,18 @@ public final class FriendBrain {
 
         boolean escaping = escapeDecision.isPresent();
         int selectedSlot = actor == null ? 0 : actor.getInventory().selected;
-        if (actor != null && !escaping && !survivalTaskActive) {
-            selectedSlot = this.humanBehaviorModel.predictSelectedHotbarSlot(frame, actor);
+        if (actor != null && !escaping && !survivalTaskActive
+                && actor.getFoodData().getFoodLevel() <= 14) {
+            int foodSlot = findFoodHotbarSlot(actor);
+            if (foodSlot >= 0) selectedSlot = foodSlot;
         }
-        boolean attackTargetInReach = frame.entities().stream().anyMatch(entity ->
-                entity.visible()
-                        && entity.distance() <= 5.0D
-                        && (entity.kind() == EntityKind.HOSTILE
-                        || (entity.kind() == EntityKind.PASSIVE
-                        && actor != null
-                        && actor.getFoodData().getFoodLevel() <= 12))
-        );
         boolean canEat = actor != null
-                && actor.getMainHandItem().isEdible()
-                && actor.getFoodData().getFoodLevel() < 20;
-        boolean hasUsableBlockTarget = frame.blocks().stream().anyMatch(block ->
-                block.centerRay() && block.hit() && block.distance() <= 5.0D
-        );
+                && actor.getFoodData().getFoodLevel() <= 14
+                && actor.getInventory().getItem(selectedSlot).isEdible();
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
-                !escaping && attackTargetInReach && this.humanBehaviorModel.predictedAttack(),
-                !escaping && (canEat || hasUsableBlockTarget) && this.humanBehaviorModel.predictedUse(),
+                false,
+                !escaping && canEat,
                 selectedSlot,
                 0.0F,
                 0.0F
@@ -420,6 +418,7 @@ public final class FriendBrain {
                 survivalTaskActive
         );
 
+        this.lastActionSelectionState = actionSelectionState.clone();
         return new BrainOutput(
                 input,
                 command.hasLookTarget(),
@@ -619,18 +618,11 @@ public final class FriendBrain {
         }
     }
 
-    private static ServerPlayer findTrainingDemonstrator(ServerPlayer actor) {
-        if (actor == null || actor.getServer() == null) return null;
-        UUID ownerId = AgentWorldData.get(actor.getServer()).getTrainingOwnerId();
-        if (ownerId == null) return null;
-        ServerPlayer owner = actor.getServer().getPlayerList().getPlayer(ownerId);
-        return owner != null
-                && owner.serverLevel() == actor.serverLevel()
-                && !MinecraftPerception.isIgnoredPlayer(owner) ? owner : null;
-    }
-
-    public void learnFromHuman(MinecraftPerception.CaptureResult perception, ServerPlayer demonstrator, HumanActionPacket sample) {
-        this.learnFromHuman(perception, demonstrator, sample, List.of());
+    public void learnFromHuman(
+            MinecraftPerception.CaptureResult perception,
+            ServerPlayer demonstrator,
+            HumanActionPacket sample
+    ) {
     }
 
     public void learnFromHuman(
@@ -639,8 +631,6 @@ public final class FriendBrain {
             HumanActionPacket sample,
             List<String> events
     ) {
-        this.humanBehaviorModel.learn(perception.frame(), demonstrator, sample, events);
-        this.worldSkillMemory.observeDemonstratorFrame(demonstrator, perception.frame());
     }
 
     public void recordDemonstratedBlockBreak(
@@ -680,63 +670,63 @@ public final class FriendBrain {
     }
 
     public String latestTrainingExampleJson() {
-        return this.humanBehaviorModel.latestTrainingExampleJson();
+        return "{}";
     }
 
     public boolean externalPolicyLoaded() {
-        return this.humanBehaviorModel.externalWeightsLoaded();
+        return false;
     }
 
     public int externalPolicyHash() {
-        return this.humanBehaviorModel.externalWeightsHash();
+        return 0;
     }
 
     public boolean loadExternalBehaviorWeights(byte[] bytes) {
-        return this.humanBehaviorModel.loadExternalWeights(bytes);
+        return false;
     }
 
     public long learnedDemonstrationCount() {
-        return this.humanBehaviorModel.trainingSamples();
+        return 0L;
     }
 
     public long learnedGameplaySampleCount() {
-        return this.humanBehaviorModel.gameplaySamples();
+        return 0L;
     }
 
     public long learnedInventorySampleCount() {
-        return this.humanBehaviorModel.inventorySamples();
+        return 0L;
     }
 
     public long learnedHotbarSampleCount() {
-        return this.humanBehaviorModel.hotbarSamples();
+        return 0L;
     }
 
     public long learnedHotbarSwitchSampleCount() {
-        return this.humanBehaviorModel.hotbarSwitchSamples();
+        return 0L;
     }
 
     public float learnedTrainingLoss() {
-        return this.humanBehaviorModel.averageLoss();
+        return 0.0F;
     }
 
     public long learnedTemporalActionSamples() {
-        return this.humanBehaviorModel.temporalActionSamples();
+        return 0L;
     }
 
     public long learnedTemporalGameplaySamples() {
-        return this.humanBehaviorModel.temporalGameplaySamples();
+        return 0L;
     }
 
     public long learnedTemporalTransitionSamples() {
-        return this.humanBehaviorModel.temporalTransitionSamples();
+        return 0L;
     }
 
     public float learnedTemporalActionLoss() {
-        return this.humanBehaviorModel.temporalActionLoss();
+        return 0.0F;
     }
 
     public float learnedTemporalPredictionLoss() {
-        return this.humanBehaviorModel.temporalPredictionLoss();
+        return 0.0F;
     }
 
     public void reportDamage(
@@ -777,7 +767,7 @@ public final class FriendBrain {
     }
 
     public String temporalDiagnosticsJson() {
-        return this.humanBehaviorModel.temporalDiagnosticsJson();
+        return this.cerebellum.diagnosticsJson();
     }
 
     public String cognitionDiagnosticsJson() {
@@ -1028,6 +1018,47 @@ public final class FriendBrain {
                 .append(",\"description\":").append(GSON.toJson(command.description())).append('}');
     }
 
+    public void recordExecutedMotor(
+            PlayerMotor.Output output,
+            InputFrame input,
+            ServerPlayer actor
+    ) {
+        if (output == null || input == null || actor == null
+                || this.lastActionSelectionState == null || this.lastSelfSnapshot == null) {
+            return;
+        }
+        MotorCommand planned = this.lastFinalCommand;
+        MotorCommand executed = new MotorCommand(
+                output.forwardInput(),
+                output.strafeInput(),
+                input.jump(),
+                input.sneak(),
+                input.sprint(),
+                planned.hasLookTarget(),
+                output.cameraYaw(),
+                output.pitch(),
+                planned.focusEntityId(),
+                planned.description() + " [executed motor]",
+                planned.hasMovementTarget(),
+                planned.movementYaw(),
+                true,
+                output.bodyYaw()
+        );
+        this.cerebellum.rememberDecision(
+                this.lastActionSelectionState,
+                executed,
+                this.lastSelfSnapshot,
+                actor.level().getGameTime()
+        );
+    }
+
+    private static int findFoodHotbarSlot(ServerPlayer actor) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (actor.getInventory().getItem(slot).isEdible()) return slot;
+        }
+        return -1;
+    }
+
     public Optional<String> currentGoalName() {
         return Optional.ofNullable(this.currentGoal).map(goal -> goal.type().name());
     }
@@ -1063,7 +1094,6 @@ public final class FriendBrain {
         root.put("EscapeController", this.escapeController.saveState());
         root.put("NeuralPolicy", this.neuralPolicy.saveState());
         root.put("GoalSelector", this.goalSelector.saveState());
-        root.put("HumanBehaviorModel", this.humanBehaviorModel.saveState());
         root.put("WorldSkillMemory", this.worldSkillMemory.saveState());
         root.put("SurvivalTaskController", this.survivalTaskController.saveState());
         root.put("StructureKnowledge", this.structureKnowledge.saveState());
@@ -1130,9 +1160,6 @@ public final class FriendBrain {
         this.lastDamageTick = root.getLong("LastDamageTick");
         this.lastDamageAmount = root.getFloat("LastDamageAmount");
         this.recentDamagerId = root.hasUUID("RecentDamagerId") ? root.getUUID("RecentDamagerId") : null;
-        if (root.contains("HumanBehaviorModel", Tag.TAG_COMPOUND)) {
-            this.humanBehaviorModel.loadState(root.getCompound("HumanBehaviorModel"));
-        }
         if (root.contains("WorldSkillMemory", Tag.TAG_COMPOUND)) {
             this.worldSkillMemory.loadState(root.getCompound("WorldSkillMemory"));
         }
