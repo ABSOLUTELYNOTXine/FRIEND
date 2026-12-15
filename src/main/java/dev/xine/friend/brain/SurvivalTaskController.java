@@ -532,14 +532,14 @@ public final class SurvivalTaskController {
         float targetPitch = pitchTo(
                 frame.self().position(), targetCenter.x, targetCenter.y, targetCenter.z
         );
-        float yawError = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYHeadRot()));
+        float headYawError = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYHeadRot()));
+        float bodyYawError = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYRot()));
         float pitchError = Math.abs(Mth.wrapDegrees(targetPitch - actor.getXRot()));
-        if (yawError > 6.0F || pitchError > 6.0F) {
-            return Optional.of(new MotorCommand(
-                    0.0F, 0.0F, false, false, false,
-                    true, targetYaw, targetPitch, null,
-                    "Turning the camera toward a visible mining target before striking",
-                    false, 0.0F
+        if (headYawError > 6.0F || bodyYawError > 4.0F || pitchError > 6.0F) {
+            return Optional.of(MotorCommand.aimAt(
+                    targetYaw,
+                    targetPitch,
+                    "Aligning head, body and interaction ray with the selected mining block"
             ));
         }
 
