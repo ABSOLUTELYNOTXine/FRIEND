@@ -1,35 +1,46 @@
-# Temporal policy
+# Autonomous learning and motor prediction
 
-## Role
+## No imitation training
 
-TemporalPolicy is the learned action and motor-control path. It complements the symbolic planner rather than replacing Minecraft's game rules or claiming general human-level understanding.
+The active FRIEND runtime does not collect the owner's key presses, camera movements, inventory operations or world interactions. There is no active training packet, client recorder, demonstration archive, supervised imitation network or external human-policy weight file. The old imitation components have been removed from the branch.
 
-## Representation
+FRIEND starts with engineered priors and learns from its own actions and outcomes.
 
-The input contains 368 values covering:
+## Motor consequence model
 
-- player health, hunger, armour, ground/water state, velocity and camera orientation;
-- time, weather, dimension and biome context;
-- all 41 inventory slots, item counts and durability, held/cursor item and active menu size;
-- up to seven nearby visible entities and eight nearest ray-observed blocks;
-- interaction-event categories and hashed event context, including exact block coordinates in the training archive.
+CerebellarForwardModel encodes a 32-value internal state and a 10-value motor command. The command contains forward/strafe input, jump, sneak, sprint, movement-target state and look/body orientation targets.
 
-Human input is sampled at 20 Hz. Camera yaw and pitch are represented as per-tick angular deltas, so the model receives a motion trace rather than isolated absolute angles.
+It predicts nine outcomes:
 
-## Temporal memory and learning
+1. X, Y and Z displacement;
+2. X, Y and Z velocity change;
+3. health change;
+4. food-level change;
+5. inventory-capability change.
 
-The fast recurrent state has 64 units. A second 32-unit state evolves more slowly through a leaky update, retaining context over longer intervals. The readout predicts 30 action channels.
+After PlayerMotor has smoothed the command, FriendPlayer reports the actual motor output to the model. The next observation supplies the real transition. The model computes error and updates its readout using recursive least squares with a forgetting factor. It saves weights, covariance, transition count and prediction error in NBT.
 
-The next-state predictor is action-conditioned: its input contains both the recurrent state and the action performed at that state. It learns to predict the next observation vector. Human demonstrations train the action head and transition model. FRIEND's own consecutive observations also update the dynamics predictor.
+After enough self-generated transitions have accumulated, the model evaluates a small set of nearby forward/strafe alternatives. It only applies a bounded correction when its own prediction model is sufficiently reliable and predicts a better result toward the current movement target. It never teleports the player or bypasses vanilla physics.
 
-Readout parameters use recursive least squares with a forgetting factor. A bounded one-step gradient update adjusts recurrent input/recurrent weights from action prediction error. This is an online temporal model with explicit prediction error, not a transformer, not a language model, and not full backpropagation through arbitrarily long sequences.
+## Outcome-based goal learning
 
-The current inference blend is gated by valid gameplay/transition sample counts and next-state prediction error. It does not treat a low training loss alone as proof of human-like behaviour.
+BasalGangliaSystem uses a 32-value state and eight broad action categories. Its actor and critic update from the difference between expected and observed outcome. The reward signal includes:
 
-## Persistence and compatibility
+- health and food changes;
+- inventory-capability advancement;
+- progress toward the current target;
+- new discoveries;
+- movement and survival costs;
+- explicit plan failure.
 
-The agent saves action and prediction readouts, covariance matrices, trainable recurrent matrices and biases, sample counters, and both hidden states in NBT. Older temporal save versions retain compatible action weights where possible; incompatible transition/context dimensions are reinitialized and must be relearned. The legacy MLP remains as a fallback for older worlds and external weight files.
+Eligibility traces carry credit across consecutive decisions. Model state, action counts and prediction statistics are persisted.
 
-## Boundaries
+## Starting priors
 
-The model does not observe every voxel in the world. It receives a bounded view-ray sample plus exact server events for recorded placements/breaks and other interactions. Container menus are represented by menu mode/slot count, cursor state and sampled clicks; the full contents of every external container slot are not yet a model input. GUI automation and natural-language generation are not fully implemented. These limits are explicit rather than hidden behind the word “everything”.
+ReactionDelayModel supplies bounded initial distributions for visual acquisition, movement correction, complex decisions and urgent orientation. Attention and cognitive load alter the sampled delay. PlayerMotor starts with separate camera/body controllers and gradual input acceleration/braking. The planner begins with runtime Minecraft registry knowledge and recipe-derived survival capability goals.
+
+These priors are not claimed to reproduce every human player. They are a practical starting point that can be evaluated and improved through the agent's own experience.
+
+## What the model does not imply
+
+A lower one-step prediction error does not prove human-like behaviour. A structured action-value model is not a language model. Minecraft registry knowledge is not complete mod documentation. The final tests must measure unseen-route performance, safe resource gathering, survival progression and long-run adaptation rather than counting updates alone.

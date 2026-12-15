@@ -5,6 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -110,125 +111,7 @@ class CognitiveSystemTest {
         assertEquals(0.0F, saved.getFloat("LayerOneNeuron63"), 0.0001F);
     }
 
-    @Test
-    void playerMovingAwayWithoutLookingDoesNotTriggerApproach() {
-        UUID playerId = UUID.randomUUID();
-        EntityObservation walkingAway = new EntityObservation(
-                playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
-                new WorldVector(0.0D, 0.0D, 5.0D),
-                new WorldVector(0.0D, 0.0D, 0.12D),
-                5.0D, true, false, false, 20L
-        );
-        PerceptionFrame frame = frame(20L, List.of(walkingAway));
-        RelationshipSystem relationships = new RelationshipSystem();
-        MotivationState motivation = new MotivationState(0.0D, 0.9D, 0.2D, 0.0D, 0.5D);
-        NeuralPolicy.NeuralDecision neural = new NeuralPolicy().evaluate(
-                frame, motivation, Optional.empty(), Set.of(), relationships
-        );
-        assertFalse(GoalSelector.isPlayerEngaged(walkingAway, frame, motivation, relationships, neural));
-    }
-
-    @Test
-    void playerLookingAtFriendMayStillBeApproachedWhileWalkingAway() {
-        UUID playerId = UUID.randomUUID();
-        EntityObservation lookingBack = new EntityObservation(
-                playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
-                new WorldVector(0.0D, 0.0D, 5.0D),
-                new WorldVector(0.0D, 0.0D, 0.12D),
-                5.0D, true, false, true, 20L
-        );
-        PerceptionFrame frame = frame(20L, List.of(lookingBack));
-        RelationshipSystem relationships = new RelationshipSystem();
-        MotivationState motivation = new MotivationState(0.0D, 0.2D, 0.2D, 0.0D, 0.5D);
-        NeuralPolicy.NeuralDecision neural = new NeuralPolicy().evaluate(
-                frame, motivation, Optional.empty(), Set.of(), relationships
-        );
-        assertTrue(GoalSelector.isPlayerEngaged(lookingBack, frame, motivation, relationships, neural));
-    }
-
-    @Test
-    void perceptionRequiresLineOfSightAndViewCone() {
-        assertTrue(MinecraftPerception.passesViewCone(55.0D, 35.0D, true));
-        assertFalse(MinecraftPerception.passesViewCone(91.0D, 0.0D, true));
-        assertFalse(MinecraftPerception.passesViewCone(0.0D, 61.0D, true));
-        assertFalse(MinecraftPerception.passesViewCone(0.0D, 0.0D, false));
-    }
-
-    @Test
-    void inventorySamplesNeverTrainMovementOutputs() {
-        boolean[] game = HumanBehaviorModel.outputMaskForScreenMode(
-                dev.xine.friend.network.HumanActionPacket.GAME
-        );
-        boolean[] inventory = HumanBehaviorModel.outputMaskForScreenMode(
-                dev.xine.friend.network.HumanActionPacket.INVENTORY
-        );
-        boolean[] container = HumanBehaviorModel.outputMaskForScreenMode(
-                dev.xine.friend.network.HumanActionPacket.CONTAINER
-        );
-        boolean[] chat = HumanBehaviorModel.outputMaskForScreenMode(
-                dev.xine.friend.network.HumanActionPacket.CHAT
-        );
-
-        assertTrue(game[0]);
-        assertTrue(game[5]);
-        assertTrue(game[13]);
-        assertTrue(game[21]);
-        assertTrue(game[22]);
-        assertFalse(game[7]);
-        for (int i = 0; i <= 6; i++) {
-            assertFalse(inventory[i]);
-            assertFalse(container[i]);
-            assertFalse(chat[i]);
-        }
-        for (int i = 13; i <= 22; i++) {
-            assertFalse(inventory[i]);
-            assertFalse(container[i]);
-            assertFalse(chat[i]);
-        }
-        for (int i = 7; i <= 10; i++) {
-            assertTrue(inventory[i]);
-            assertTrue(container[i]);
-            assertFalse(chat[i]);
-        }
-    }
-
-    @Test
-    void hotbarTrainingDistinguishesSelectionFromHoldingCurrentSlot() {
-        assertEquals(HumanBehaviorModel.HOLD_HOTBAR_OUTPUT,
-                HumanBehaviorModel.hotbarTargetIndex(4, 4));
-        assertEquals(13, HumanBehaviorModel.hotbarTargetIndex(4, 0));
-        assertEquals(21, HumanBehaviorModel.hotbarTargetIndex(2, 8));
-    }
-
-    @Test
-    void legacyBehaviorWeightsMigrateIntoExpandedHotbarNetwork() {
-        int legacyFloatCount = 64 * 34 + 64 + 64 * 64 + 64 + 13 * 64 + 13;
-        java.nio.ByteBuffer buffer = java.nio.ByteBuffer
-                .allocate(legacyFloatCount * Float.BYTES)
-                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        buffer.putFloat(0, 0.25F);
-
-        CompoundTag legacy = new CompoundTag();
-        legacy.putInt("Version", 1);
-        legacy.putByteArray("Weights", buffer.array());
-
-        HumanBehaviorModel model = new HumanBehaviorModel(400L);
-        model.loadState(legacy);
-        CompoundTag migrated = model.saveState();
-
-        assertEquals(2, migrated.getInt("Version"));
-        assertTrue(migrated.getByteArray("Weights").length > buffer.array().length);
-    }
-
-    @Test
-    void learnedBehaviourNetworkUsesTwoSixtyFourNeuronLayers() {
-        assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[0]);
-        assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[1]);
-        assertEquals(88, HumanBehaviorModel.INPUT_COUNT);
-        assertEquals(23, HumanBehaviorModel.OUTPUT_COUNT);
-    }
-
-    @Test
+@Test
     void visibleFrontObstacleChangesPlannedHeading() {
         SelfState self = new SelfState(
                 WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld"
@@ -276,35 +159,7 @@ class CognitiveSystemTest {
         assertFalse(SurvivalTaskController.isWithinMiningVerticalWindow(68, 64));
     }
 
-    @Test
-    void blockBreakIntentInferenceRequiresCrossingTheOpenedBlockSpace() {
-        assertTrue(WorldSkillMemory.infersClearPath(
-                true, true, 1.2D, 2.1D, 0.4D, 0.1D
-        ));
-        assertFalse(WorldSkillMemory.infersClearPath(
-                true, true, 1.2D, 0.4D, 0.2D, 0.1D
-        ));
-        assertFalse(WorldSkillMemory.infersClearPath(
-                true, true, 1.2D, 2.1D, 2.0D, 0.1D
-        ));
-        assertFalse(WorldSkillMemory.infersClearPath(
-                true, false, 1.2D, 2.1D, 0.4D, 0.1D
-        ));
-        assertFalse(WorldSkillMemory.infersClearPath(
-                false, true, 1.2D, 2.1D, 0.4D, 0.1D
-        ));
-    }
-
-    @Test
-    void resourceRevealDetectionRecognizesOreButNotOrdinaryStone() {
-        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:iron_ore"));
-        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:deepslate_diamond_ore"));
-        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:ancient_debris"));
-        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:stone"));
-        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:oak_leaves"));
-    }
-
-    @Test
+@Test
     void pillarClimbRequiresAHighNearbyTargetAndSolidBlocks() {
         assertTrue(SurvivalTaskController.shouldStartPillarClimb(
                 3.0D, 2.0D, false, true
@@ -339,67 +194,7 @@ class CognitiveSystemTest {
         ));
     }
 
-    @Test
-    void pickupApproachRequiresVisibleUsefulItemWithinReachableRange() {
-        assertTrue(SurvivalTaskController.shouldApproachItemPickup(true, true, 3.0D));
-        assertFalse(SurvivalTaskController.shouldApproachItemPickup(false, true, 3.0D));
-        assertFalse(SurvivalTaskController.shouldApproachItemPickup(true, false, 3.0D));
-        assertFalse(SurvivalTaskController.shouldApproachItemPickup(true, true, 0.8D));
-        assertFalse(SurvivalTaskController.shouldApproachItemPickup(true, true, 13.0D));
-    }
-
-    @Test
-    void learnedGazeIsConfidenceScaledAndBounded() {
-        assertEquals(2.4F, TemporalPolicy.boundedGazeStep(1.0F, 3.0F, 0.8F), 0.001F);
-        assertEquals(-1.5F, TemporalPolicy.boundedGazeStep(-2.0F, 3.0F, 0.5F), 0.001F);
-        assertEquals(0.0F, TemporalPolicy.boundedGazeStep(1.0F, 3.0F, 0.0F), 0.001F);
-    }
-
-    @Test
-    void learnedJumpRequiresGroundedObstacleAndForwardMovement() {
-        assertTrue(TemporalPolicy.shouldApplyLearnedJump(
-                true, true, false, false, 0.8F, true, 0.9F
-        ));
-        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
-                true, false, false, false, 0.8F, true, 0.9F
-        ));
-        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
-                true, true, true, false, 0.8F, true, 0.9F
-        ));
-        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
-                true, true, false, false, 0.8F, false, 0.9F
-        ));
-        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
-                true, true, false, false, 0.2F, true, 0.9F
-        ));
-    }
-
-    @Test
-    void blockBreakIntentInferenceRequiresPassingThroughTheOpenedSpace() {
-        assertTrue(WorldSkillMemory.infersClearPath(
-                true, true, 1.2D, 2.1D, 0.4D, 0.1D
-        ));
-        assertFalse(WorldSkillMemory.infersClearPath(
-                true, true, 1.2D, 0.4D, 0.2D, 0.1D
-        ));
-        assertFalse(WorldSkillMemory.infersClearPath(
-                true, true, 1.2D, 2.1D, 2.0D, 0.1D
-        ));
-        assertFalse(WorldSkillMemory.infersClearPath(
-                true, false, 1.2D, 2.1D, 0.4D, 0.1D
-        ));
-    }
-
-    @Test
-    void openedResourceInferenceRecognizesOreBlocks() {
-        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:iron_ore"));
-        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:deepslate_diamond_ore"));
-        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:ancient_debris"));
-        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:stone"));
-        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:oak_leaves"));
-    }
-
-    @Test
+@Test
     void itemDropObservationPreservesItemIdentityAndStackCount() {
         UUID id = UUID.randomUUID();
         EntityObservation drop = new EntityObservation(
@@ -806,6 +601,384 @@ class CognitiveSystemTest {
         assertNull(WorldSkillMemory.progressionCraftTarget(
                 true, false, 3, 2, 8, true, true, false, true
         ));
+    }
+
+    @Test
+    void cognitiveWorkspaceBroadcastsOnlyTheMostSalientContents() {
+        CognitiveWorkspace workspace = new CognitiveWorkspace();
+        workspace.beginTick(10L);
+        for (int i = 0; i < 12; i++) {
+            workspace.publish(
+                    CognitiveWorkspace.ContentType.NOVELTY,
+                    "entity-" + i,
+                    null,
+                    null,
+                    i / 12.0D,
+                    1.0D,
+                    0.0D,
+                    "test_observation"
+            );
+        }
+
+        List<CognitiveWorkspace.Content> broadcast = workspace.competeAndBroadcast();
+
+        assertEquals(CognitiveWorkspace.BROADCAST_CAPACITY, broadcast.size());
+        assertEquals("entity-11", broadcast.get(0).key());
+        assertTrue(workspace.activation(CognitiveWorkspace.ContentType.NOVELTY) > 0.0D);
+    }
+
+    @Test
+    void neuromodulatorsRespondToRewardPredictionErrorAndNovelty() {
+        NeuromodulatorSystem modulators = new NeuromodulatorSystem();
+        NeuromodulatorSystem.NeuromodulatorState baseline = modulators.snapshot();
+
+        NeuromodulatorSystem.NeuromodulatorState response = modulators.update(
+                0.9D,
+                0.95D,
+                0.9D,
+                0.1D
+        );
+
+        assertTrue(response.dopaminePredictionError() > baseline.dopaminePredictionError());
+        assertTrue(response.acetylcholine() > baseline.acetylcholine());
+        assertTrue(response.norepinephrine() > baseline.norepinephrine());
+        assertTrue(response.updates() == 1L);
+    }
+
+    @Test
+    void basalGangliaLearnsFromItsOwnActionAndObservedProgress() {
+        BasalGangliaSystem learner = new BasalGangliaSystem();
+        CognitiveWorkspace workspace = new CognitiveWorkspace();
+        workspace.beginTick(1L);
+        workspace.competeAndBroadcast();
+        MotivationState motivation = new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D);
+        NeuromodulatorSystem.NeuromodulatorState modulators = new NeuromodulatorSystem().snapshot();
+        PerceptionFrame before = frame(1L, List.of());
+        SelfModel.SelfSnapshot beforeSelf = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0);
+        Goal explore = new Goal(
+                GoalType.EXPLORE,
+                null,
+                new WorldVector(10.0D, 0.0D, 0.0D),
+                12,
+                200L,
+                "test exploration"
+        );
+        MotorCommand command = new MotorCommand(
+                0.8F, 0.0F, false, false, false,
+                false, 0.0F, 0.0F, null,
+                "test exploration", true, 0.0F
+        );
+
+        learner.rememberDecision(
+                before, beforeSelf, motivation, workspace, modulators, explore, command, false
+        );
+        SelfModel.SelfSnapshot afterSelf = selfSnapshot(
+                new WorldVector(1.0D, 0.0D, 0.0D), 0.2D, 0.0F, 0
+        );
+        double predictionError = learner.observeOutcome(
+                new PerceptionFrame(
+                        2L,
+                        new SelfState(
+                                new WorldVector(1.0D, 0.0D, 0.0D),
+                                0.0F,
+                                0.0F,
+                                20.0F,
+                                20.0F,
+                                true,
+                                false,
+                                "overworld"
+                        ),
+                        List.of(),
+                        List.of(),
+                        EnvironmentState.EMPTY
+                ),
+                afterSelf,
+                0,
+                false,
+                motivation,
+                workspace,
+                modulators
+        );
+
+        assertEquals(1L, learner.transitions());
+        assertTrue(predictionError > 0.0D);
+        assertTrue(learner.lastReward() > 0.0D);
+
+        BasalGangliaSystem restored = new BasalGangliaSystem();
+        restored.loadState(learner.saveState());
+        assertEquals(learner.transitions(), restored.transitions());
+    }
+
+    @Test
+    void cerebellumTrainsOnSelfGeneratedMotorConsequences() {
+        CerebellarForwardModel cerebellum = new CerebellarForwardModel();
+        BasalGangliaSystem basalGanglia = new BasalGangliaSystem();
+        PerceptionFrame frame = frame(1L, List.of());
+        SelfModel.SelfSnapshot before = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0);
+        MotorCommand command = new MotorCommand(
+                0.6F, 0.0F, false, false, false,
+                false, 0.0F, 0.0F, null,
+                "move forward", true, 0.0F
+        );
+
+        cerebellum.rememberDecision(
+                basalGanglia.encodeState(frame, before, null, null, null),
+                command,
+                before,
+                1L
+        );
+        double error = cerebellum.observeOutcome(
+                selfSnapshot(new WorldVector(0.2D, 0.0D, 0.0D), 0.25D, 0.0F, 0),
+                2L
+        );
+
+        assertEquals(1L, cerebellum.transitions());
+        assertTrue(error > 0.0D);
+        assertTrue(cerebellum.averagePredictionError() > 0.0D);
+    }
+
+    @Test
+    void episodicMemoryGroupsContinuousActionsIntoOneEpisode() {
+        EpisodicMemory memory = new EpisodicMemory();
+        float[] state = new float[BasalGangliaSystem.STATE_SIZE];
+        state[0] = 1.0F;
+        SelfModel.SelfSnapshot before = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0.0D);
+        Goal explore = new Goal(
+                GoalType.EXPLORE,
+                null,
+                new WorldVector(10.0D, 0.0D, 0.0D),
+                12,
+                200L,
+                "continuous exploration"
+        );
+
+        memory.rememberDecision(state, 3, "EXPLORE", explore, before, 20L);
+        memory.observeOutcome(
+                selfSnapshot(new WorldVector(0.5D, 0.0D, 0.0D), 0.1D, 0.0F, 0.0D),
+                21L, 0.1D, 0.2D, false
+        );
+        memory.rememberDecision(state, 3, "EXPLORE", explore,
+                selfSnapshot(new WorldVector(0.5D, 0.0D, 0.0D), 0.1D, 0.0F, 0.0D), 22L);
+
+        assertEquals(0L, memory.size());
+
+        memory.observeOutcome(
+                selfSnapshot(new WorldVector(1.0D, 0.0D, 0.0D), 0.2D, 0.0F, 0.0D),
+                23L, 0.1D, 0.15D, false
+        );
+        memory.rememberDecision(
+                state, 1, "GATHER", null,
+                selfSnapshot(new WorldVector(1.0D, 0.0D, 0.0D), 0.2D, 0.0F, 0.0D), 24L
+        );
+
+        assertEquals(1L, memory.size());
+        assertTrue(memory.recallSimilar(state, 1).get(0).episode().outcome().contains("updates=2"));
+    }
+
+    @Test
+    void recipeGraphPlansBackwardThroughIntermediateRecipes() {
+        Map<String, List<MinecraftKnowledgeBase.RecipeFact>> graph = new java.util.HashMap<>();
+        graph.put("minecraft:oak_planks", List.of(new MinecraftKnowledgeBase.RecipeFact(
+                "minecraft:planks_from_log",
+                "minecraft:crafting",
+                "minecraft:oak_planks",
+                4,
+                1,
+                1,
+                List.of(new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_log")))
+        )));
+        graph.put("minecraft:stick", List.of(new MinecraftKnowledgeBase.RecipeFact(
+                "minecraft:sticks_from_planks",
+                "minecraft:crafting",
+                "minecraft:stick",
+                4,
+                1,
+                2,
+                List.of(
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks"))
+                )
+        )));
+        graph.put("minecraft:wooden_pickaxe", List.of(new MinecraftKnowledgeBase.RecipeFact(
+                "minecraft:wooden_pickaxe",
+                "minecraft:crafting",
+                "minecraft:wooden_pickaxe",
+                1,
+                3,
+                3,
+                List.of(
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:stick")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:stick"))
+                )
+        )));
+
+        MinecraftKnowledgeBase.DependencyPlan plan = MinecraftKnowledgeBase.planDependencies(
+                graph,
+                "minecraft:wooden_pickaxe",
+                1,
+                Map.of(),
+                8
+        );
+
+        assertEquals(2, plan.rawRequirements().get("minecraft:oak_log"));
+        assertEquals("minecraft:wooden_pickaxe",
+                plan.recipeSteps().get(plan.recipeSteps().size() - 1).outputId());
+        assertFalse(plan.resolvedFromKnownRecipes());
+    }
+
+    @Test
+    void recipeGraphUsesAnAvailableAlternativeIngredient() {
+        Map<String, List<MinecraftKnowledgeBase.RecipeFact>> graph = Map.of(
+                "minecraft:oak_planks",
+                List.of(new MinecraftKnowledgeBase.RecipeFact(
+                        "minecraft:planks_from_any_log",
+                        "minecraft:crafting",
+                        "minecraft:oak_planks",
+                        4,
+                        1,
+                        1,
+                        List.of(new MinecraftKnowledgeBase.IngredientFact(List.of(
+                                "minecraft:oak_log",
+                                "minecraft:spruce_log"
+                        )))
+                ))
+        );
+
+        MinecraftKnowledgeBase.DependencyPlan plan = MinecraftKnowledgeBase.planDependencies(
+                graph,
+                "minecraft:oak_planks",
+                4,
+                Map.of("minecraft:spruce_log", 1),
+                8
+        );
+
+        assertTrue(plan.rawRequirements().isEmpty());
+        assertEquals("minecraft:spruce_log",
+                plan.recipeSteps().get(0).ingredientCounts().keySet().iterator().next());
+    }
+
+    @Test
+    void recipeGraphStopsCyclesAndExposesTheUnresolvedRawDependency() {
+        Map<String, List<MinecraftKnowledgeBase.RecipeFact>> graph = Map.of(
+                "test:a",
+                List.of(new MinecraftKnowledgeBase.RecipeFact(
+                        "test:a_from_b", "minecraft:crafting", "test:a", 1, 1, 1,
+                        List.of(new MinecraftKnowledgeBase.IngredientFact(List.of("test:b")))
+                )),
+                "test:b",
+                List.of(new MinecraftKnowledgeBase.RecipeFact(
+                        "test:b_from_a", "minecraft:crafting", "test:b", 1, 1, 1,
+                        List.of(new MinecraftKnowledgeBase.IngredientFact(List.of("test:a")))
+                ))
+        );
+
+        MinecraftKnowledgeBase.DependencyPlan plan = MinecraftKnowledgeBase.planDependencies(
+                graph, "test:a", 1, Map.of(), 8
+        );
+
+        assertFalse(plan.resolvedFromKnownRecipes());
+        assertTrue(plan.rawRequirements().containsKey("test:a"));
+        assertTrue(plan.recipeSteps().size() <= 2);
+    }
+
+    @Test
+    void episodicMemoryRecallsSimilarSuccessfulAndFailedExperiences() {
+        EpisodicMemory memory = new EpisodicMemory();
+        float[] state = new float[BasalGangliaSystem.STATE_SIZE];
+        state[0] = 1.0F;
+        state[1] = 0.8F;
+        state[18] = 0.2F;
+        SelfModel.SelfSnapshot before = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0.0D);
+        Goal explore = new Goal(
+                GoalType.EXPLORE,
+                null,
+                new WorldVector(10.0D, 0.0D, 0.0D),
+                12,
+                200L,
+                "test exploration"
+        );
+        memory.rememberDecision(
+                state,
+                3,
+                "EXPLORE",
+                explore,
+                before,
+                10L
+        );
+        SelfModel.SelfSnapshot after = selfSnapshot(
+                new WorldVector(2.0D, 0.0D, 0.0D), 0.15D, 0.0F, 0.1D
+        );
+        memory.observeOutcome(after, 11L, 0.7D, 0.4D, false);
+        assertEquals(0L, memory.size());
+        memory.rememberDecision(state, 5, "OBSERVE", null, after, 12L);
+
+        List<EpisodicMemory.Recall> recalls = memory.recallSimilar(state, 3);
+        assertEquals(1, recalls.size());
+        assertTrue(recalls.get(0).episode().success());
+        assertTrue(memory.actionRewardBias(state)[3] > 0.0D);
+
+        CompoundTag saved = memory.saveState();
+        EpisodicMemory restored = new EpisodicMemory();
+        restored.loadState(saved);
+        assertEquals(1L, restored.size());
+        assertEquals(1, restored.recallSimilar(state, 3).size());
+    }
+
+    @Test
+    void legacyDemonstrationSkillMemoryIsNotRestored() {
+        WorldSkillMemory skills = new WorldSkillMemory();
+        CompoundTag legacy = new CompoundTag();
+        legacy.putInt("Version", 1);
+        legacy.putLong("AgentMiningSuccesses", 99L);
+        legacy.putLong("AgentMiningAttempts", 120L);
+        legacy.put("MiningExperiences", new net.minecraft.nbt.ListTag());
+        legacy.put("RecentPlacements", new net.minecraft.nbt.ListTag());
+        legacy.put("Recipes", new CompoundTag());
+
+        skills.loadState(legacy);
+
+        CompoundTag saved = skills.saveState();
+        assertEquals(2, saved.getInt("Version"));
+        assertFalse(saved.contains("MiningExperiences"));
+        assertFalse(saved.contains("RecentPlacements"));
+        assertFalse(saved.contains("Recipes"));
+        assertEquals(0L, saved.getLong("AgentMiningSuccesses"));
+    }
+
+    private static SelfModel.SelfSnapshot selfSnapshot(
+            WorldVector position,
+            double horizontalSpeed,
+            float healthTrend,
+            double inventoryProgress
+    ) {
+        return new SelfModel.SelfSnapshot(
+                position,
+                new WorldVector(horizontalSpeed, 0.0D, 0.0D),
+                "overworld",
+                20.0F,
+                20,
+                0.0F,
+                0.0D,
+                0.0D,
+                0.0D,
+                horizontalSpeed,
+                0.5D,
+                healthTrend,
+                0.0F,
+                true,
+                true,
+                false,
+                false,
+                false,
+                1.0D,
+                1.0D,
+                inventoryProgress,
+                1L,
+                1L
+        );
     }
 
     private static PerceptionFrame frame(long tick, List<EntityObservation> entities) {

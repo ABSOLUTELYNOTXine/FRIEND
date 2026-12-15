@@ -41,7 +41,6 @@ public final class AgentSpawnHandler {
         }
 
         AgentWorldData worldData = AgentWorldData.get(server);
-        worldData.setTrainingOwner(player.getUUID());
         var sleepRule = server.getGameRules().getRule(GameRules.RULE_PLAYERS_SLEEPING_PERCENTAGE);
         if (worldData.isSleepRuleManaged() || sleepRule.get() == 100) {
             long realPlayers = server.getPlayerList().getPlayers().stream()
@@ -123,14 +122,6 @@ public final class AgentSpawnHandler {
 
         ServerLevel level = friend.serverLevel();
         Optional<BlockPos> safePosition = SafeSpawnFinder.find(level, friend);
-        if (safePosition.isEmpty()) {
-            ServerPlayer owner = worldData.getTrainingOwnerId() == null
-                    ? null
-                    : server.getPlayerList().getPlayer(worldData.getTrainingOwnerId());
-            if (owner != null && owner.serverLevel() == level) {
-                safePosition = SafeSpawnFinder.find(level, owner);
-            }
-        }
         if (safePosition.isEmpty()) {
             worldData.delayRespawn(serverTick + 20L);
             LOGGER.warn("[FRIEND_RESPAWN] name={} result=postponed reason=no_safe_loaded_position retryTicks=20",

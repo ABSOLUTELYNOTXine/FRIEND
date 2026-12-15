@@ -8,7 +8,6 @@ import dev.xine.friend.lifecycle.FriendConnection;
 import dev.xine.friend.lifecycle.AgentWorldData;
 import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.PlayerMotor;
-import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -58,6 +57,7 @@ public final class FriendPlayer extends ServerPlayer {
     private long lastTraceTick = Long.MIN_VALUE;
     private long lastStallWarningTick = Long.MIN_VALUE;
     private long lastPhysicsTraceTick = Long.MIN_VALUE;
+    private long lastPerformanceTraceTick = Long.MIN_VALUE;
     private String lastPerceptionDiagnostics = "{\"available\":false}";
     private boolean respawnScheduled;
     private long lastDeferredMovementTick = Long.MIN_VALUE;
@@ -73,7 +73,6 @@ public final class FriendPlayer extends ServerPlayer {
         super(server, level, profile);
         this.agentId = profile.getId();
         this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
-        this.loadExternalBehaviorPolicy();
         this.applySurvivalPhysicsDefaults();
         this.refreshDimensions();
     }
@@ -96,19 +95,6 @@ public final class FriendPlayer extends ServerPlayer {
 
     public FriendBrain getFriendBrain() {
         return this.brain;
-    }
-
-    public void learnFromHuman(MinecraftPerception.CaptureResult perception, HumanActionPacket sample, ServerPlayer demonstrator) {
-        this.learnFromHuman(perception, sample, demonstrator, List.of());
-    }
-
-    public void learnFromHuman(
-            MinecraftPerception.CaptureResult perception,
-            HumanActionPacket sample,
-            ServerPlayer demonstrator,
-            List<String> events
-    ) {
-        this.brain.learnFromHuman(perception, demonstrator, sample, events);
     }
 
     public void applySurvivalPhysicsDefaults() {
@@ -135,11 +121,6 @@ public final class FriendPlayer extends ServerPlayer {
     }
 
     public void applyDeferredMovement(long serverTick) {
-        if (this.isDemonstrationFrozen()) {
-            this.lastDeferredMovementTick = serverTick;
-            this.holdForDemonstration();
-            return;
-        }
         if (this.isRemoved() || !this.isAlive() || this.isPassenger() || this.respawnScheduled
                 || this.lastDeferredMovementTick == serverTick) {
             return;
@@ -342,7 +323,6 @@ public final class FriendPlayer extends ServerPlayer {
         this.getInventory().selected = Math.max(0, Math.min(8, snapshot.getInt("SelectedSlot")));
         this.getInventory().setChanged();
         this.setHealth(this.getMaxHealth());
-        this.loadExternalBehaviorPolicy();
     }
 
     @Override
@@ -355,16 +335,14 @@ public final class FriendPlayer extends ServerPlayer {
             return;
         }
 
-        if (!this.level().isClientSide && this.isDemonstrationFrozen()) {
-            this.holdForDemonstration();
-            super.aiStep();
-            this.setYBodyRot(this.getYRot());
-            return;
-        }
-
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
+            long performanceStart = System.nanoTime();
+            long phaseStart = performanceStart;
             MinecraftPerception.CaptureResult perception = MinecraftPerception.captureFast(this, serverLevel);
+            long perceptionNanos = System.nanoTime() - phaseStart;
+            phaseStart = System.nanoTime();
             BrainOutput brainOutput = this.brain.tick(perception.frame(), this);
+            long brainNanos = System.nanoTime() - phaseStart;
             InputFrame input = brainOutput.inputFrame();
             this.lastBrainOutput = brainOutput;
             this.lastInput = input;
@@ -387,6 +365,7 @@ public final class FriendPlayer extends ServerPlayer {
                 );
             }
 
+            phaseStart = System.nanoTime();
             PlayerMotor.Output output = this.playerMotor.tick(
                     this.getYHeadRot(),
                     this.getYRot(),
@@ -395,6 +374,8 @@ public final class FriendPlayer extends ServerPlayer {
                     1.0F / 20.0F
             );
 
+            this.brain.recordExecutedMotor(output, input, this);
+            long motorNanos = System.nanoTime() - phaseStart;
             this.pendingForwardInput = output.forwardInput();
             this.pendingStrafeInput = output.strafeInput();
             this.zza = this.pendingForwardInput;
@@ -419,18 +400,39 @@ public final class FriendPlayer extends ServerPlayer {
             }
             this.jumpWasPressed = input.jump();
 
+            phaseStart = System.nanoTime();
             super.aiStep();
+            long vanillaNanos = System.nanoTime() - phaseStart;
             this.setYRot(output.bodyYaw());
             this.setYBodyRot(output.bodyYaw());
             this.setYHeadRot(output.cameraYaw());
             this.setXRot(output.pitch());
+            phaseStart = System.nanoTime();
             this.applyLearnedActions(input, serverLevel);
+            long actionNanos = System.nanoTime() - phaseStart;
 
             if (sprintAllowed && PlayerMotor.isSprintInputAllowed(
                     input.sprint(), output.forwardInput(), input.sneak(),
                     this.isUsingItem(), this.canSprint()
             ) && !this.isSprinting()) {
                 this.setSprinting(true);
+            }
+
+            long serverTick = serverLevel.getGameTime();
+            if (this.lastPerformanceTraceTick == Long.MIN_VALUE
+                    || serverTick - this.lastPerformanceTraceTick >= 100L) {
+                long totalNanos = System.nanoTime() - performanceStart;
+                LOGGER.info(
+                        "[FRIEND_PERFORMANCE] tick={} perceptionMs={} brainMs={} motorMs={} vanillaMs={} actionsMs={} totalMs={}",
+                        serverTick,
+                        round(perceptionNanos / 1_000_000.0D),
+                        round(brainNanos / 1_000_000.0D),
+                        round(motorNanos / 1_000_000.0D),
+                        round(vanillaNanos / 1_000_000.0D),
+                        round(actionNanos / 1_000_000.0D),
+                        round(totalNanos / 1_000_000.0D)
+                );
+                this.lastPerformanceTraceTick = serverTick;
             }
             return;
         }
@@ -440,23 +442,6 @@ public final class FriendPlayer extends ServerPlayer {
         if (!this.level().isClientSide) {
             this.setYBodyRot(this.getYRot());
         }
-    }
-
-    private boolean isDemonstrationFrozen() {
-        MinecraftServer server = this.getServer();
-        return server != null && AgentWorldData.get(server).isDemonstrationActive(server);
-    }
-
-    private void holdForDemonstration() {
-        this.pendingForwardInput = 0.0F;
-        this.pendingStrafeInput = 0.0F;
-        this.zza = 0.0F;
-        this.xxa = 0.0F;
-        this.lastInput = InputFrame.IDLE;
-        this.setSprinting(false);
-        this.setShiftKeyDown(false);
-        Vec3 velocity = this.getDeltaMovement();
-        this.setDeltaMovement(0.0D, this.onGround() ? 0.0D : velocity.y, 0.0D);
     }
 
     private void applyLearnedActions(InputFrame input, ServerLevel level) {
@@ -683,29 +668,6 @@ public final class FriendPlayer extends ServerPlayer {
         if (tag.contains("FriendBrain", Tag.TAG_COMPOUND)) {
             this.brain.loadState(tag.getCompound("FriendBrain"));
         }
-        this.loadExternalBehaviorPolicy();
     }
 
-    private void loadExternalBehaviorPolicy() {
-        Path file = FMLPaths.CONFIGDIR.get().resolve("friend").resolve("human-policy.bin");
-        if (!Files.isRegularFile(file)) return;
-        try {
-            byte[] bytes = Files.readAllBytes(file);
-            if (this.brain.externalPolicyLoaded()
-                    && this.brain.externalPolicyHash() == java.util.Arrays.hashCode(bytes)) {
-                return;
-            }
-            boolean loaded = this.brain.loadExternalBehaviorWeights(bytes);
-            if (loaded) {
-                LOGGER.info("[FRIEND_POLICY] source={} result=external_weights_loaded",
-                        file.toAbsolutePath());
-            } else {
-                LOGGER.warn("[FRIEND_POLICY] source={} result=invalid_format",
-                        file.toAbsolutePath());
-            }
-        } catch (IOException exception) {
-            LOGGER.warn("[FRIEND_POLICY] source={} result=read_failed message={}",
-                    file.toAbsolutePath(), exception.getMessage());
-        }
-    }
 }

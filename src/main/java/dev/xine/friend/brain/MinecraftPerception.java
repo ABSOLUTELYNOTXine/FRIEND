@@ -9,9 +9,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.BlockHitResult;
@@ -105,7 +105,9 @@ public final class MinecraftPerception {
         for (Entity entity : level.getEntitiesOfClass(
                 Entity.class,
                 self.getBoundingBox().inflate(PERCEPTION_RADIUS),
-                candidate -> candidate != self && candidate.isAlive()
+                candidate -> candidate != self
+                        && candidate.isAlive()
+                        && (!(candidate instanceof Player player) || !isIgnoredPlayer(player))
         )) {
             double dx = entity.getX() - self.getX();
             double dz = entity.getZ() - self.getZ();
@@ -260,6 +262,14 @@ public final class MinecraftPerception {
 
     static boolean passesViewCone(double yawDifference, double pitchDifference, boolean lineOfSight) {
         return lineOfSight && yawDifference <= MAX_VIEW_YAW && pitchDifference <= MAX_VIEW_PITCH;
+    }
+
+    static boolean isIgnoredPlayer(Player player) {
+        return player != null && shouldIgnorePlayerMode(player.isCreative(), player.isSpectator());
+    }
+
+    static boolean shouldIgnorePlayerMode(boolean creative, boolean spectator) {
+        return creative || spectator;
     }
 
     private static String number(double value) {

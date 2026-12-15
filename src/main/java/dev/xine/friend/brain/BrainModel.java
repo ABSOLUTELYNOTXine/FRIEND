@@ -504,6 +504,14 @@ final class AttentionSystem {
             PerceptionFrame frame,
             Set<UUID> newlyObserved
     ) {
+        return this.select(frame, newlyObserved, null);
+    }
+
+    Optional<EntityObservation> select(
+            PerceptionFrame frame,
+            Set<UUID> newlyObserved,
+            CognitiveWorkspace workspace
+    ) {
         EntityObservation best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
         EntityObservation previousFocus = null;
@@ -514,7 +522,11 @@ final class AttentionSystem {
                 continue;
             }
 
-            double score = this.score(observation, newlyObserved.contains(observation.id()));
+            double score = this.score(
+                    observation,
+                    newlyObserved.contains(observation.id()),
+                    workspace == null ? 0.0D : workspace.activationForEntity(observation.id())
+            );
             if (observation.id().equals(this.focusId)) {
                 previousFocus = observation;
                 previousFocusScore = score;
@@ -536,7 +548,7 @@ final class AttentionSystem {
         return Optional.ofNullable(best);
     }
 
-    private double score(EntityObservation observation, boolean novel) {
+    private double score(EntityObservation observation, boolean novel, double workspaceActivation) {
         double score = switch (observation.kind()) {
             case HOSTILE -> 3.2D;
             case PLAYER -> 2.4D;
@@ -556,6 +568,7 @@ final class AttentionSystem {
         if (observation.id().equals(this.focusId)) {
             score += 0.55D;
         }
+        score += Math.max(0.0D, Math.min(1.0D, workspaceActivation)) * 3.5D;
         return score;
     }
 }
@@ -617,6 +630,23 @@ final class MotivationSystem {
     }
 
     MotivationState update(PerceptionFrame frame, Set<UUID> newlyObserved) {
+        return this.update(frame, newlyObserved, null);
+    }
+
+    MotivationState update(
+            PerceptionFrame frame,
+            Set<UUID> newlyObserved,
+            SelfModel.SelfSnapshot self
+    ) {
+        return this.update(frame, newlyObserved, self, null);
+    }
+
+    MotivationState update(
+            PerceptionFrame frame,
+            Set<UUID> newlyObserved,
+            SelfModel.SelfSnapshot self,
+            NeuromodulatorSystem.NeuromodulatorState neuromodulators
+    ) {
         int nearbyThreats = 0;
         boolean nearbyPlayer = false;
         for (EntityObservation observation : frame.entities()) {
@@ -632,9 +662,25 @@ final class MotivationSystem {
         }
 
         double healthDeficit = 1.0D - frame.self().healthRatio();
-        double safety = Math.max(healthDeficit * 0.85D, Math.min(1.0D, nearbyThreats * 0.42D));
+        double bodilyRisk = self == null ? 0.0D
+                : Math.max(self.injuryNeed() * 0.72D, self.fallRisk() * 0.9D);
+        double hungerRisk = self == null ? 0.0D : self.hungerNeed() * 0.38D;
+        double arousalRisk = neuromodulators == null ? 0.0D
+                : neuromodulators.norepinephrine() * 0.28D;
+        double safety = Math.max(
+                Math.max(
+                        Math.max(healthDeficit * 0.85D, Math.min(1.0D, nearbyThreats * 0.42D)),
+                        Math.max(bodilyRisk, hungerRisk)
+                ),
+                arousalRisk
+        );
         this.social = clamp(this.social + (nearbyPlayer ? -0.018D : 0.0007D));
-        this.curiosity = clamp(this.curiosity + newlyObserved.size() * 0.12D - 0.00035D);
+        double acetylcholine = neuromodulators == null ? 0.0D : neuromodulators.acetylcholine();
+        double dopamine = neuromodulators == null ? 0.0D : neuromodulators.dopamineTone();
+        this.curiosity = clamp(
+                this.curiosity + newlyObserved.size() * 0.12D
+                        + acetylcholine * 0.0012D + dopamine * 0.0004D - 0.00035D
+        );
 
         if (this.previousPosition != null
                 && this.previousPosition.distanceTo(frame.self().position()) > 0.025D) {
@@ -642,8 +688,24 @@ final class MotivationSystem {
         } else {
             this.fatigue = clamp(this.fatigue - 0.0011D);
         }
+        if (self != null) {
+            double arousal = neuromodulators == null ? 0.0D : neuromodulators.norepinephrine();
+            double patience = neuromodulators == null ? 0.5D : neuromodulators.serotonin();
+            this.fatigue = clamp(
+                    this.fatigue * 0.92D + self.hungerNeed() * 0.08D
+                            + arousal * 0.0006D - patience * 0.00025D
+            );
+        }
         this.previousPosition = frame.self().position();
-        this.competence = clamp(this.competence + 0.00005D);
+        if (neuromodulators != null && neuromodulators.dopaminePredictionError() > 0.0D) {
+            this.competence = clamp(
+                    this.competence + neuromodulators.dopaminePredictionError() * 0.0008D
+            );
+        } else if (!newlyObserved.isEmpty()) {
+            this.competence = clamp(this.competence + Math.min(0.006D, newlyObserved.size() * 0.0005D));
+        } else {
+            this.competence = clamp(this.competence - 0.00002D);
+        }
 
         return new MotivationState(safety, this.social, this.curiosity, this.fatigue, this.competence);
     }
