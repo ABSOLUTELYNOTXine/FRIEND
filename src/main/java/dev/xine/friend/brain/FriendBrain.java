@@ -31,6 +31,7 @@ public final class FriendBrain {
     private final WorldSkillMemory worldSkillMemory = new WorldSkillMemory();
     private final SurvivalTaskController survivalTaskController = new SurvivalTaskController();
     private final StructureKnowledge structureKnowledge = new StructureKnowledge();
+    private final MinecraftKnowledgeBase minecraftKnowledgeBase = new MinecraftKnowledgeBase();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -85,6 +86,7 @@ public final class FriendBrain {
         this.worldMemory.update(frame.blocks(), frame.gameTick());
         if (actor != null && actor.level() instanceof ServerLevel serverLevel) {
             this.structureKnowledge.tick(actor, serverLevel, frame.gameTick());
+            this.minecraftKnowledgeBase.tick(serverLevel, frame.gameTick());
         }
         this.relationships.update(frame);
         MotivationState motivation = this.motivations.update(frame, newlyObserved);
@@ -466,6 +468,10 @@ public final class FriendBrain {
 
         StringBuilder json = new StringBuilder(12000);
         json.append("{\"available\":true,\"tick\":").append(this.lastFrame.gameTick())
+                .append(",\"knowledge\":").append(this.minecraftKnowledgeBase.diagnosticsJson())
+                .append(",\"knownChests\":").append(this.structureKnowledge.knownChestCount())
+                .append(",\"knownStructures\":").append(this.structureKnowledge.knownStructureCount())
+                .append(",\"selfLearning\":").append(this.humanBehaviorModel.autonomousDiagnosticsJson())
                 .append(",\"self\":{\"position\":[")
                 .append(this.lastFrame.self().position().x()).append(',')
                 .append(this.lastFrame.self().position().y()).append(',')
@@ -737,6 +743,7 @@ public final class FriendBrain {
         root.put("WorldSkillMemory", this.worldSkillMemory.saveState());
         root.put("SurvivalTaskController", this.survivalTaskController.saveState());
         root.put("StructureKnowledge", this.structureKnowledge.saveState());
+        root.put("MinecraftKnowledge", new CompoundTag());
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
         root.putFloat("LastDamageAmount", this.lastDamageAmount);
@@ -804,6 +811,9 @@ public final class FriendBrain {
         }
         if (root.contains("StructureKnowledge", Tag.TAG_COMPOUND)) {
             this.structureKnowledge.loadState(root.getCompound("StructureKnowledge"));
+        }
+        if (root.contains("MinecraftKnowledge", Tag.TAG_COMPOUND)) {
+            this.minecraftKnowledgeBase.reset();
         }
 
         this.currentGoal = null;
