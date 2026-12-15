@@ -26,6 +26,8 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.TransientCraftingContainer;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
@@ -219,8 +221,9 @@ public final class WorldSkillMemory {
             long age = frame.gameTick() - experience.tick();
             if (age < 1L) continue;
             if (age > 100L) break;
-            if (!experience.crosshairTarget() || hasKnownPurpose(experience.purpose())) continue;
+            if (!experience.crosshairTarget()) continue;
 
+            MiningExperience updated = experience;
             if (age <= 8L) {
                 BlockObservation revealed = frame.blocks().stream()
                         .filter(BlockObservation::centerRay)
@@ -233,15 +236,15 @@ public final class WorldSkillMemory {
                         .orElse(null);
                 if (revealed != null) {
                     String purpose = "REVEALS_RESOURCE:" + revealed.blockId();
-                    values.set(i, experience.withPurpose(purpose, 0.96F));
-                    this.record("BREAK_INTENT", experience.blockId(), "",
-                            purpose, frame.gameTick(), experience.x(), experience.y(), experience.z());
-                    changed = true;
-                    continue;
+                    if (!hasPurposeToken(updated.purpose(), purpose)) {
+                        updated = updated.withPurpose(purpose, 0.96F);
+                        this.record("BREAK_INTENT", experience.blockId(), "",
+                                purpose, frame.gameTick(), experience.x(), experience.y(), experience.z());
+                    }
                 }
             }
 
-            if (age >= 2L && experience.blocksMovement()) {
+            if (age >= 2L && age <= 40L && experience.blocksMovement()) {
                 double towardX = experience.x() + 0.5D - experience.playerX();
                 double towardZ = experience.z() + 0.5D - experience.playerZ();
                 double blockAlong = Math.sqrt(towardX * towardX + towardZ * towardZ);
@@ -256,12 +259,19 @@ public final class WorldSkillMemory {
                     if (infersClearPath(
                             true, true, blockAlong, forwardProgress, lateralProgress, verticalChange
                     )) {
-                        values.set(i, experience.withPurpose("CLEAR_PATH", 0.90F));
-                        this.record("BREAK_INTENT", experience.blockId(), "",
-                                "CLEAR_PATH", frame.gameTick(), experience.x(), experience.y(), experience.z());
-                        changed = true;
+                        String purpose = "CLEAR_PATH";
+                        if (!hasPurposeToken(updated.purpose(), purpose)) {
+                            updated = updated.withPurpose(purpose, 0.90F);
+                            this.record("BREAK_INTENT", experience.blockId(), "",
+                                    purpose, frame.gameTick(), experience.x(), experience.y(), experience.z());
+                        }
                     }
                 }
+            }
+
+            if (updated != experience) {
+                values.set(i, updated);
+                changed = true;
             }
         }
 
@@ -300,6 +310,14 @@ public final class WorldSkillMemory {
         if (!hasKnownPurpose(purpose) || prefix == null) return false;
         for (String token : purpose.split("\\|")) {
             if (token.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasPurposeToken(String purpose, String expected) {
+        if (!hasKnownPurpose(purpose) || expected == null) return false;
+        for (String token : purpose.split("\\|")) {
+            if (token.equals(expected)) return true;
         }
         return false;
     }
@@ -413,38 +431,70 @@ public final class WorldSkillMemory {
     }
 
     public boolean isUsefulPickup(ServerPlayer actor, String itemId) {
-        if (actor == null || itemId == null || itemId.isBlank()) return false;
+        return !this.itemPickupPurpose(actor, itemId).isBlank();
+    }
+
+    public String itemPickupPurpose(ServerPlayer actor, String itemId) {
+        if (actor == null || itemId == null || itemId.isBlank()) return "";
         ResourceLocation key = ResourceLocation.tryParse(itemId);
-        if (key == null) return false;
+        if (key == null) return "";
         Item item = BuiltInRegistries.ITEM.get(key);
-        if (item == Items.AIR || countItem(actor, itemId) >= item.getMaxStackSize()
-                || !hasRoomForItem(actor, item)) return false;
+        int owned = countItem(actor, itemId);
+        if (item == Items.AIR || owned >= item.getMaxStackSize() || !hasRoomForItem(actor, item)) {
+            return "";
+        }
 
         ItemStack candidate = new ItemStack(item);
         if (candidate.isEdible() && actor.getFoodData().getFoodLevel() <= 16) {
-            return true;
+            return "FOOD_FOR_HUNGER";
         }
 
-        boolean needsLogs = this.needsLogsForSurvivalProgression(actor);
-        boolean needsCobblestone = this.needsCobblestoneForSurvivalProgression(actor);
-        if (needsLogs && candidate.is(ItemTags.LOGS)) return true;
-        if (needsCobblestone && item == Items.COBBLESTONE) return true;
+        if (this.needsLogsForSurvivalProgression(actor) && candidate.is(ItemTags.LOGS)) {
+            return "WOOD_FOR_CURRENT_CRAFTING_PROGRESSION";
+        }
+        if (this.needsCobblestoneForSurvivalProgression(actor) && item == Items.COBBLESTONE) {
+            return "STONE_FOR_CURRENT_TOOL_OR_STATION_GOAL";
+        }
+
+        int missing = this.missingRawItemsForCurrentGoals(actor).getOrDefault(itemId, 0);
+        if (missing > 0) {
+            return "MATERIAL_FOR_ACTIVE_RECIPE_OR_BUILD_GOAL:" + missing;
+        }
 
         for (MiningExperience experience : this.recentMining) {
-            if (experience.dropItem().equals(itemId)
-                    && hasKnownPurpose(experience.purpose())
-                    && countItem(actor, itemId) < 16) {
-                return true;
+            if (!experience.dropItem().equals(itemId) || !hasKnownPurpose(experience.purpose())) continue;
+            if (hasPurposePrefix(experience.purpose(), "USED_IN_CRAFT:")) {
+                return "MATERIAL_WITH_DEMONSTRATED_CRAFT_USE";
+            }
+            if (hasPurposePrefix(experience.purpose(), "USED_IN_BUILD:")) {
+                return "MATERIAL_WITH_DEMONSTRATED_BUILD_USE";
+            }
+            if (hasPurposePrefix(experience.purpose(), "REVEALS_RESOURCE:")) {
+                return "RESOURCE_FROM_A_DEMONSTRATED_MINING_CONTEXT";
             }
         }
 
-        for (Map.Entry<String, RecipeExperience> goal : this.recipes.entrySet()) {
-            RecipeExperience recipe = goal.getValue();
-            if (countItem(actor, goal.getKey()) >= Math.max(1, recipe.outputCount())) continue;
-            Integer required = recipe.ingredients().get(itemId);
-            if (required != null && countItem(actor, itemId) < required) return true;
+        Block block = Block.byItem(item);
+        if (block != Blocks.AIR && !(block instanceof FallingBlock)
+                && block.defaultBlockState().isSolidRender(actor.level(), actor.blockPosition())
+                && countSolidBuildingBlocks(actor) < 16) {
+            return "SOLID_MATERIAL_FOR_CONSTRUCTION_OR_VERTICAL_TRAVERSAL";
         }
-        return false;
+        return "";
+    }
+
+    private static int countSolidBuildingBlocks(ServerPlayer actor) {
+        int total = 0;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (stack.isEmpty()) continue;
+            Block block = Block.byItem(stack.getItem());
+            if (block == Blocks.AIR || block instanceof FallingBlock) continue;
+            if (block.defaultBlockState().isSolidRender(actor.level(), actor.blockPosition())) {
+                total += stack.getCount();
+            }
+        }
+        return total;
     }
 
     private List<String> learnedResourceTargets() {
@@ -462,6 +512,50 @@ public final class WorldSkillMemory {
             }
         }
         return targets.stream().sorted().toList();
+    }
+
+    private Map<String, Integer> missingRawItemsForCurrentGoals(ServerPlayer actor) {
+        Map<String, Integer> missingRawItems = new HashMap<>();
+        List<BlueprintBlock> blueprint = this.latestBlueprint();
+        if (blueprint.size() >= 12 && blueprint.size() <= 128) {
+            Map<String, Integer> requiredBlocks = new HashMap<>();
+            for (BlueprintBlock block : blueprint) {
+                requiredBlocks.merge(this.itemForPlacedBlock(block.blockId()), 1, Integer::sum);
+            }
+            for (Map.Entry<String, Integer> entry : requiredBlocks.entrySet()) {
+                int missing = entry.getValue() - countItem(actor, entry.getKey());
+                if (missing > 0) {
+                    this.collectMissingIngredients(
+                            actor, entry.getKey(), missing, 0, new java.util.HashSet<>(), missingRawItems
+                    );
+                }
+            }
+        }
+
+        if (missingRawItems.isEmpty()) {
+            List<Map.Entry<String, RecipeExperience>> goals = this.recipes.entrySet().stream()
+                    .filter(entry -> countItem(actor, entry.getKey())
+                            < Math.max(1, entry.getValue().outputCount()))
+                    .sorted(Comparator
+                            .comparingInt((Map.Entry<String, RecipeExperience> entry) -> countItem(actor, entry.getKey()))
+                            .thenComparing((first, second) -> Integer.compare(
+                                    this.craftedItems.getOrDefault(second.getKey(), 0),
+                                    this.craftedItems.getOrDefault(first.getKey(), 0)
+                            )))
+                    .toList();
+            if (!goals.isEmpty()) {
+                Map.Entry<String, RecipeExperience> activeGoal = goals.get(0);
+                this.collectMissingIngredients(
+                        actor,
+                        activeGoal.getKey(),
+                        Math.max(1, activeGoal.getValue().outputCount()),
+                        0,
+                        new java.util.HashSet<>(),
+                        missingRawItems
+                );
+            }
+        }
+        return missingRawItems;
     }
 
     public List<String> miningTargetsForCurrentNeeds(ServerPlayer actor) {
@@ -490,53 +584,7 @@ public final class WorldSkillMemory {
             return List.of();
         }
 
-        Map<String, Integer> missingRawItems = new HashMap<>();
-
-        List<BlueprintBlock> blueprint = this.latestBlueprint();
-        if (blueprint.size() >= 12 && blueprint.size() <= 128) {
-            Map<String, Integer> requiredBlocks = new HashMap<>();
-            for (BlueprintBlock block : blueprint) {
-                requiredBlocks.merge(this.itemForPlacedBlock(block.blockId()), 1, Integer::sum);
-            }
-            for (Map.Entry<String, Integer> entry : requiredBlocks.entrySet()) {
-                int missing = entry.getValue() - countItem(actor, entry.getKey());
-                if (missing > 0) {
-                    this.collectMissingIngredients(
-                            actor,
-                            entry.getKey(),
-                            missing,
-                            0,
-                            new java.util.HashSet<>(),
-                            missingRawItems
-                    );
-                }
-            }
-        }
-
-        if (missingRawItems.isEmpty()) {
-            List<Map.Entry<String, RecipeExperience>> goals = this.recipes.entrySet().stream()
-                    .filter(entry -> countItem(actor, entry.getKey())
-                            < Math.max(1, entry.getValue().outputCount()))
-                    .sorted(Comparator
-                            .comparingInt((Map.Entry<String, RecipeExperience> entry) -> countItem(actor, entry.getKey()))
-                            .thenComparing((first, second) -> Integer.compare(
-                                    this.craftedItems.getOrDefault(second.getKey(), 0),
-                                    this.craftedItems.getOrDefault(first.getKey(), 0)
-                            )))
-                    .toList();
-            if (goals.isEmpty()) return List.of();
-
-            Map.Entry<String, RecipeExperience> activeGoal = goals.get(0);
-            int desiredOutput = Math.max(1, activeGoal.getValue().outputCount());
-            this.collectMissingIngredients(
-                    actor,
-                    activeGoal.getKey(),
-                    desiredOutput,
-                    0,
-                    new java.util.HashSet<>(),
-                    missingRawItems
-            );
-        }
+        Map<String, Integer> missingRawItems = this.missingRawItemsForCurrentGoals(actor);
 
         if (missingRawItems.isEmpty()) return this.learnedResourceTargets();
 
