@@ -19,6 +19,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -47,6 +48,7 @@ public final class SurvivalTaskController {
     private long nextMiningScanTick = Long.MIN_VALUE;
     private float miningDamage;
     private String miningBlockId = "";
+    private String miningPurpose = "";
     private boolean miningMetricOpen;
     private WorldSkillMemory miningSkillMemory;
 
@@ -59,6 +61,14 @@ public final class SurvivalTaskController {
     private double pickupBestDistance = Double.POSITIVE_INFINITY;
     private long pickupLastProgressTick = Long.MIN_VALUE;
     private long ignoredPickupUntil = Long.MIN_VALUE;
+    private boolean climbActive;
+    private double climbTargetX;
+    private double climbTargetY;
+    private double climbTargetZ;
+    private double climbBestY;
+    private long climbLastProgressTick = Long.MIN_VALUE;
+    private long climbLastPlacementTick = Long.MIN_VALUE;
+    private int climbPlacedBlocks;
 
     public Optional<MotorCommand> tick(
             ServerPlayer actor,
@@ -70,11 +80,20 @@ public final class SurvivalTaskController {
         if (!allowWork || !(actor.level() instanceof ServerLevel level)) {
             this.resetMining();
             this.resetPickupTracking();
+            this.resetClimb();
             return Optional.empty();
         }
 
+        if (this.miningTarget != null && "CLEAR_PATH".equals(this.miningPurpose)) {
+            Optional<MotorCommand> clearRoute = this.tickMining(actor, demonstrator, frame, skills, level);
+            if (clearRoute.isPresent()) return clearRoute;
+        }
+
+        Optional<MotorCommand> climb = this.tickPillarClimb(actor, frame, skills, level);
+        if (climb.isPresent()) return climb;
+
         Optional<MotorCommand> pickup = this.tickUsefulPickup(
-                actor, demonstrator, frame, skills
+                actor, demonstrator, frame, skills, level
         );
         if (pickup.isPresent()) {
             this.resetMining();
@@ -113,7 +132,8 @@ public final class SurvivalTaskController {
             ServerPlayer actor,
             ServerPlayer demonstrator,
             PerceptionFrame frame,
-            WorldSkillMemory skills
+            WorldSkillMemory skills,
+            ServerLevel level
     ) {
         if (this.ignoredPickupId != null && frame.gameTick() >= this.ignoredPickupUntil) {
             this.ignoredPickupId = null;
@@ -157,11 +177,12 @@ public final class SurvivalTaskController {
         }
 
         return Optional.of(this.moveToward(
-                frame,
+                actor, demonstrator, level, skills, frame,
                 target.position().x(),
                 target.position().y(),
                 target.position().z(),
-                "Approaching a useful dropped item: " + target.itemId()
+                "Approaching a useful dropped item: " + target.itemId(),
+                true
         ));
     }
 
@@ -335,16 +356,20 @@ public final class SurvivalTaskController {
             SupportHit support = findSupport(level, target);
             if (support == null) {
                 return Optional.of(this.moveToward(
-                        frame, target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
-                        "Finding a place to continue the learned base"
+                        actor, demonstrator, level, skills, frame,
+                        target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
+                        "Finding a place to continue the learned base",
+                        true
                 ));
             }
 
             double distance = actor.distanceToSqr(Vec3.atCenterOf(support.position()));
             if (distance > 20.25D) {
                 return Optional.of(this.moveToward(
-                        frame, target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
-                        "Moving to the next block in a learned base"
+                        actor, demonstrator, level, skills, frame,
+                        target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
+                        "Moving to the next block in a learned base",
+                        true
                 ));
             }
 
@@ -466,8 +491,9 @@ public final class SurvivalTaskController {
             }
             BlockState selected = level.getBlockState(this.miningTarget);
             this.miningBlockId = BuiltInRegistries.BLOCK.getKey(selected.getBlock()).toString();
-            LOGGER.info("[FRIEND_MINING] target={} block={} result=selected",
-                    this.miningTarget, this.miningBlockId);
+            if (this.miningPurpose.isBlank()) this.miningPurpose = "RESOURCE";
+            LOGGER.info("[FRIEND_MINING] target={} block={} purpose={} result=selected",
+                    this.miningTarget, this.miningBlockId, this.miningPurpose);
         }
 
         BlockPos target = this.miningTarget;
@@ -495,8 +521,10 @@ public final class SurvivalTaskController {
         double distance = actor.getEyePosition().distanceTo(targetCenter);
         if (distance > 4.55D) {
             return Optional.of(this.moveToward(
-                    frame, targetCenter.x, targetCenter.y, targetCenter.z,
-                    "Approaching a resource block learned from the player"
+                    actor, demonstrator, level, skills, frame,
+                    targetCenter.x, targetCenter.y, targetCenter.z,
+                    "Approaching a resource block learned from the player",
+                    true
             ));
         }
 
@@ -555,9 +583,10 @@ public final class SurvivalTaskController {
             ItemStack tool = actor.getMainHandItem();
             boolean destroyed = actor.gameMode.destroyBlock(target);
             level.destroyBlockProgress(actor.getId(), target, -1);
-            LOGGER.info("[FRIEND_MINING] target={} block={} result={} ticks={} tool={}",
+            LOGGER.info("[FRIEND_MINING] target={} block={} purpose={} result={} ticks={} tool={}",
                     target,
                     blockId,
+                    this.miningPurpose,
                     destroyed ? "broken" : "failed",
                     frame.gameTick() - this.miningStartedAt,
                     BuiltInRegistries.ITEM.getKey(tool.getItem()));
@@ -567,7 +596,11 @@ public final class SurvivalTaskController {
             this.resetMining();
             this.nextMiningScanTick = frame.gameTick() + 12L;
             return Optional.of(MotorCommand.idle(
-                    destroyed ? "Finished mining a demonstrated resource block" : "Mining attempt failed; checking the world again"
+                    destroyed
+                            ? ("CLEAR_PATH".equals(this.miningPurpose)
+                            ? "Removed a solid block obstructing the selected route"
+                            : "Finished mining a demonstrated resource block")
+                            : "Mining attempt failed; checking the world again"
             ));
         }
 
@@ -661,17 +694,54 @@ public final class SurvivalTaskController {
     }
 
     private MotorCommand moveToward(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            ServerLevel level,
+            WorldSkillMemory skills,
             PerceptionFrame frame,
             double targetX,
             double targetY,
             double targetZ,
-            String description
+            String description,
+            boolean allowRouteClearing
     ) {
         WorldVector difference = new WorldVector(
                 targetX - frame.self().position().x(),
                 targetY - frame.self().position().y(),
                 targetZ - frame.self().position().z()
         );
+        double horizontal = Math.max(0.1D, difference.horizontalLength());
+
+        if (allowRouteClearing && this.miningTarget == null) {
+            BlockPos obstacle = this.findRouteObstacle(
+                    actor, demonstrator, level, skills, targetX, targetZ
+            );
+            if (obstacle != null) {
+                BlockState state = level.getBlockState(obstacle);
+                this.miningTarget = obstacle;
+                this.miningBlockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                this.miningPurpose = "CLEAR_PATH";
+                this.miningStartedAt = Long.MIN_VALUE;
+                this.miningDamage = 0.0F;
+                this.miningMetricOpen = false;
+                Vec3 center = Vec3.atCenterOf(obstacle);
+                float obstacleYaw = yawTo(frame.self().position(), center.x, center.z);
+                float yawError = Mth.wrapDegrees(obstacleYaw - frame.self().yaw());
+                float forward = Math.abs(yawError) <= 70.0F ? 0.48F : 0.0F;
+                float strafe = Math.abs(yawError) > 18.0F && Math.abs(yawError) <= 70.0F
+                        ? Math.copySign(0.12F, yawError) : 0.0F;
+                LOGGER.info("[FRIEND_ROUTE] obstacle={} block={} result=clear_path",
+                        obstacle, this.miningBlockId);
+                return new MotorCommand(
+                        forward, strafe, false, false, false,
+                        true, obstacleYaw, pitchTo(
+                        frame.self().position(), center.x, center.y, center.z
+                ), null, "Approaching a solid block that obstructs the chosen route",
+                        true, obstacleYaw
+                );
+            }
+        }
+
         float targetYaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
         float desiredYaw = PlanExecutor.steerAroundVisibleObstacles(frame.self(), frame.blocks(), targetYaw);
         float yawError = Mth.wrapDegrees(desiredYaw - frame.self().yaw());
@@ -681,7 +751,27 @@ public final class SurvivalTaskController {
                 ? Math.copySign(0.20F, yawError)
                 : 0.0F;
         boolean jump = absoluteYaw < 65.0F && difference.y() > 0.8D && frame.self().onGround();
-        double horizontal = Math.max(0.1D, difference.horizontalLength());
+        if (shouldStartPillarClimb(
+                difference.y(),
+                horizontal,
+                frame.self().inWater(),
+                findPillarBlockSlot(actor, level, actor.blockPosition().below()) >= 0
+        )) {
+            if (!this.climbActive
+                    || Math.hypot(this.climbTargetX - targetX, this.climbTargetZ - targetZ) > 2.0D
+                    || targetY > this.climbTargetY + 1.2D) {
+                this.climbActive = true;
+                this.climbTargetX = targetX;
+                this.climbTargetY = targetY;
+                this.climbTargetZ = targetZ;
+                this.climbBestY = actor.getY();
+                this.climbLastProgressTick = frame.gameTick();
+                this.climbLastPlacementTick = Long.MIN_VALUE;
+                this.climbPlacedBlocks = 0;
+                LOGGER.info("[FRIEND_CLIMB] target=({}, {}, {}) result=started",
+                        targetX, targetY, targetZ);
+            }
+        }
         float pitch = (float) -Math.toDegrees(Math.atan2(difference.y(), horizontal));
         boolean sprint = forward > 0.6F
                 && horizontal > 6.0D
@@ -700,6 +790,234 @@ public final class SurvivalTaskController {
                 true,
                 desiredYaw
         );
+    }
+
+    private BlockPos findRouteObstacle(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            ServerLevel level,
+            WorldSkillMemory skills,
+            double targetX,
+            double targetZ
+    ) {
+        double directionX = targetX - actor.getX();
+        double directionZ = targetZ - actor.getZ();
+        double totalDistance = Math.sqrt(directionX * directionX + directionZ * directionZ);
+        if (totalDistance < 1.4D) return null;
+        directionX /= totalDistance;
+        directionZ /= totalDistance;
+
+        double scanDistance = Math.min(4.0D, totalDistance - 0.75D);
+        int baseY = actor.blockPosition().getY();
+        Set<Long> checked = new HashSet<>();
+        for (double distance = 0.8D; distance <= scanDistance; distance += 0.4D) {
+            int x = Mth.floor(actor.getX() + directionX * distance);
+            int z = Mth.floor(actor.getZ() + directionZ * distance);
+            for (int y = baseY; y <= baseY + 1; y++) {
+                BlockPos pos = new BlockPos(x, y, z);
+                if (!checked.add(pos.asLong())) continue;
+                if (Math.hypot(targetX - (pos.getX() + 0.5D), targetZ - (pos.getZ() + 0.5D)) < 0.75D) {
+                    continue;
+                }
+                if (demonstrator != null && demonstrator.distanceToSqr(Vec3.atCenterOf(pos)) < 9.0D) {
+                    continue;
+                }
+                if (skills.wasRecentlyPlacedAt(pos.asLong())) continue;
+                BlockState state = level.getBlockState(pos);
+                if (state.isAir()
+                        || state.getDestroySpeed(level, pos) < 0.0F
+                        || state.getCollisionShape(level, pos).isEmpty()) {
+                    continue;
+                }
+                if (state.requiresCorrectToolForDrops() && !hasCorrectTool(actor, state)) continue;
+                return pos;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasCorrectTool(ServerPlayer actor, BlockState state) {
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (!stack.isEmpty() && stack.isCorrectToolForDrops(state)) return true;
+        }
+        return false;
+    }
+
+    static boolean shouldStartPillarClimb(
+            double verticalDifference,
+            double horizontalDistance,
+            boolean inWater,
+            boolean hasBuildingBlock
+    ) {
+        return verticalDifference > 1.55D
+                && horizontalDistance <= 4.5D
+                && !inWater
+                && hasBuildingBlock;
+    }
+
+    static boolean shouldPlacePillarBlock(
+            double playerFeetY,
+            int targetBlockY,
+            boolean targetIsAir,
+            boolean hasSupport,
+            boolean intersectsPlayer
+    ) {
+        return targetIsAir
+                && hasSupport
+                && !intersectsPlayer
+                && playerFeetY >= targetBlockY + 1.06D;
+    }
+
+    private Optional<MotorCommand> tickPillarClimb(
+            ServerPlayer actor,
+            PerceptionFrame frame,
+            WorldSkillMemory skills,
+            ServerLevel level
+    ) {
+        if (!this.climbActive) return Optional.empty();
+        if (frame.self().inWater() || actor.isPassenger() || !actor.isAlive()) {
+            this.resetClimb();
+            return Optional.empty();
+        }
+
+        double horizontal = Math.hypot(this.climbTargetX - actor.getX(), this.climbTargetZ - actor.getZ());
+        if (actor.getY() >= this.climbTargetY - 1.0D && horizontal <= 2.2D) {
+            LOGGER.info("[FRIEND_CLIMB] result=height_reached placed={}", this.climbPlacedBlocks);
+            this.resetClimb();
+            return Optional.empty();
+        }
+        if (this.climbPlacedBlocks >= 8
+                || frame.gameTick() - this.climbLastProgressTick > 100L) {
+            LOGGER.warn("[FRIEND_CLIMB] result=abandoned placed={} reason={}",
+                    this.climbPlacedBlocks,
+                    this.climbPlacedBlocks >= 8 ? "block_limit" : "no_vertical_progress");
+            this.resetClimb();
+            return Optional.empty();
+        }
+        if (actor.getY() > this.climbBestY + 0.14D) {
+            this.climbBestY = actor.getY();
+            this.climbLastProgressTick = frame.gameTick();
+        }
+        if (horizontal > 2.4D) return Optional.empty();
+
+        if (actor.onGround()) {
+            float yaw = yawTo(frame.self().position(), this.climbTargetX, this.climbTargetZ);
+            return Optional.of(new MotorCommand(
+                    0.0F, 0.0F, true, false, false,
+                    false, yaw, 0.0F, null,
+                    "Jumping to raise the next support block beneath itself",
+                    false, 0.0F
+            ));
+        }
+
+        BlockPos target = actor.blockPosition().below();
+        double playerFeetY = actor.getBoundingBox().minY;
+        boolean intersectsPlayer = playerFeetY < target.getY() + 1.0D + 0.001D;
+        SupportHit support = level.isEmptyBlock(target) ? findSupport(level, target) : null;
+        boolean canPlace = shouldPlacePillarBlock(
+                playerFeetY,
+                target.getY(),
+                level.isEmptyBlock(target),
+                support != null,
+                intersectsPlayer
+        );
+        if (!canPlace) {
+            return Optional.of(MotorCommand.idle("Rising until there is room to place a support block"));
+        }
+        if (this.climbLastPlacementTick != Long.MIN_VALUE
+                && frame.gameTick() - this.climbLastPlacementTick < 3L) {
+            return Optional.of(MotorCommand.idle("Maintaining the climb jump"));
+        }
+
+        int inventorySlot = findPillarBlockSlot(actor, level, target);
+        if (inventorySlot < 0) {
+            LOGGER.warn("[FRIEND_CLIMB] result=abandoned reason=no_solid_blocks");
+            this.resetClimb();
+            return Optional.empty();
+        }
+        int hotbarSlot = inventorySlot;
+        if (inventorySlot >= 9) {
+            hotbarSlot = findEmptyHotbarSlot(actor);
+            if (hotbarSlot < 0) hotbarSlot = actor.getInventory().selected;
+            if (!swapInventorySlotIntoHotbar(actor, inventorySlot, hotbarSlot)) {
+                this.resetClimb();
+                return Optional.empty();
+            }
+        }
+        selectHotbarSlot(actor, hotbarSlot);
+        ItemStack held = actor.getMainHandItem();
+        Block block = Block.byItem(held.getItem());
+        if (held.isEmpty() || block == Blocks.AIR) {
+            this.resetClimb();
+            return Optional.empty();
+        }
+
+        BlockHitResult hit = new BlockHitResult(
+                Vec3.atCenterOf(support.position()).add(
+                        support.face().getStepX() * 0.5D,
+                        support.face().getStepY() * 0.5D,
+                        support.face().getStepZ() * 0.5D
+                ),
+                support.face(),
+                support.position(),
+                false
+        );
+        skills.recordAgentPlacementAttempt();
+        var result = held.useOn(new UseOnContext(actor, InteractionHand.MAIN_HAND, hit));
+        boolean placed = level.getBlockState(target).getBlock() == block;
+        skills.recordAgentPlacementResult(placed);
+        if (result.consumesAction() && placed) {
+            actor.swing(InteractionHand.MAIN_HAND);
+            actor.inventoryMenu.broadcastChanges();
+            this.climbPlacedBlocks++;
+            this.climbLastPlacementTick = frame.gameTick();
+            LOGGER.info("[FRIEND_CLIMB] block={} position={} height={} placed={}",
+                    BuiltInRegistries.BLOCK.getKey(block), target, actor.getY(), this.climbPlacedBlocks);
+            return Optional.of(MotorCommand.idle("Placed a solid support block beneath itself"));
+        }
+
+        LOGGER.warn("[FRIEND_CLIMB] result=placement_failed target={} block={}",
+                target, BuiltInRegistries.BLOCK.getKey(block));
+        this.resetClimb();
+        return Optional.empty();
+    }
+
+    private static int findPillarBlockSlot(ServerPlayer actor, ServerLevel level, BlockPos target) {
+        int bestSlot = -1;
+        int bestScore = Integer.MIN_VALUE;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (stack.isEmpty()) continue;
+            Block block = Block.byItem(stack.getItem());
+            if (block == Blocks.AIR || block instanceof FallingBlock) continue;
+            BlockState state = block.defaultBlockState();
+            if (!state.isSolidRender(level, target)) continue;
+            String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
+            if (WorldSkillMemory.isResourceBlockId(blockId)
+                    || blockId.contains("chest")
+                    || blockId.equals("minecraft:crafting_table")
+                    || blockId.equals("minecraft:furnace")) {
+                continue;
+            }
+            int score = stack.getCount() + (slot < 9 ? 64 : 0);
+            if (score > bestScore) {
+                bestScore = score;
+                bestSlot = slot;
+            }
+        }
+        return bestSlot;
+    }
+
+    private void resetClimb() {
+        this.climbActive = false;
+        this.climbTargetX = 0.0D;
+        this.climbTargetY = 0.0D;
+        this.climbTargetZ = 0.0D;
+        this.climbBestY = 0.0D;
+        this.climbLastProgressTick = Long.MIN_VALUE;
+        this.climbLastPlacementTick = Long.MIN_VALUE;
+        this.climbPlacedBlocks = 0;
     }
 
     static boolean isEffectiveMiningTool(ItemStack stack, BlockState state) {
@@ -909,6 +1227,7 @@ public final class SurvivalTaskController {
         this.miningStartedAt = Long.MIN_VALUE;
         this.miningDamage = 0.0F;
         this.miningBlockId = "";
+        this.miningPurpose = "";
     }
 
     public CompoundTag saveState() {
@@ -922,6 +1241,14 @@ public final class SurvivalTaskController {
         tag.putString("ActiveBuildSignature", this.activeBuildSignature);
         tag.putString("CompletedBuildSignature", this.completedBuildSignature);
         tag.putLong("LastPlacementTick", this.lastPlacementTick);
+        tag.putBoolean("ClimbActive", this.climbActive);
+        tag.putDouble("ClimbTargetX", this.climbTargetX);
+        tag.putDouble("ClimbTargetY", this.climbTargetY);
+        tag.putDouble("ClimbTargetZ", this.climbTargetZ);
+        tag.putDouble("ClimbBestY", this.climbBestY);
+        tag.putLong("ClimbLastProgressTick", this.climbLastProgressTick);
+        tag.putLong("ClimbLastPlacementTick", this.climbLastPlacementTick);
+        tag.putInt("ClimbPlacedBlocks", this.climbPlacedBlocks);
         if (this.pickupTargetId != null) tag.putUUID("PickupTargetId", this.pickupTargetId);
         if (this.ignoredPickupId != null) tag.putUUID("IgnoredPickupId", this.ignoredPickupId);
         tag.putDouble("PickupBestDistance", this.pickupBestDistance);
@@ -941,6 +1268,14 @@ public final class SurvivalTaskController {
         this.activeBuildSignature = tag.getString("ActiveBuildSignature");
         this.completedBuildSignature = tag.getString("CompletedBuildSignature");
         this.lastPlacementTick = tag.getLong("LastPlacementTick");
+        this.climbActive = tag.getBoolean("ClimbActive");
+        this.climbTargetX = tag.getDouble("ClimbTargetX");
+        this.climbTargetY = tag.getDouble("ClimbTargetY");
+        this.climbTargetZ = tag.getDouble("ClimbTargetZ");
+        this.climbBestY = tag.getDouble("ClimbBestY");
+        this.climbLastProgressTick = tag.getLong("ClimbLastProgressTick");
+        this.climbLastPlacementTick = tag.getLong("ClimbLastPlacementTick");
+        this.climbPlacedBlocks = Math.max(0, Math.min(8, tag.getInt("ClimbPlacedBlocks")));
         this.pickupTargetId = tag.hasUUID("PickupTargetId") ? tag.getUUID("PickupTargetId") : null;
         this.ignoredPickupId = tag.hasUUID("IgnoredPickupId") ? tag.getUUID("IgnoredPickupId") : null;
         this.pickupBestDistance = tag.contains("PickupBestDistance")

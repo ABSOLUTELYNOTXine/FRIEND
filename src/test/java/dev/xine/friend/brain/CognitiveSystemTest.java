@@ -296,6 +296,41 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void pillarClimbRequiresAHighNearbyTargetAndSolidBlocks() {
+        assertTrue(SurvivalTaskController.shouldStartPillarClimb(
+                3.0D, 2.0D, false, true
+        ));
+        assertFalse(SurvivalTaskController.shouldStartPillarClimb(
+                1.0D, 2.0D, false, true
+        ));
+        assertFalse(SurvivalTaskController.shouldStartPillarClimb(
+                3.0D, 5.0D, false, true
+        ));
+        assertFalse(SurvivalTaskController.shouldStartPillarClimb(
+                3.0D, 2.0D, true, true
+        ));
+        assertFalse(SurvivalTaskController.shouldStartPillarClimb(
+                3.0D, 2.0D, false, false
+        ));
+    }
+
+    @Test
+    void pillarPlacementWaitsUntilThePlayerHasClearedTheTargetBlock() {
+        assertTrue(SurvivalTaskController.shouldPlacePillarBlock(
+                66.1D, 65, true, true, false
+        ));
+        assertFalse(SurvivalTaskController.shouldPlacePillarBlock(
+                65.8D, 65, true, true, true
+        ));
+        assertFalse(SurvivalTaskController.shouldPlacePillarBlock(
+                66.1D, 65, false, true, false
+        ));
+        assertFalse(SurvivalTaskController.shouldPlacePillarBlock(
+                66.1D, 65, true, false, false
+        ));
+    }
+
+    @Test
     void pickupApproachRequiresVisibleUsefulItemWithinReachableRange() {
         assertTrue(SurvivalTaskController.shouldApproachItemPickup(true, true, 3.0D));
         assertFalse(SurvivalTaskController.shouldApproachItemPickup(false, true, 3.0D));
