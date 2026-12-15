@@ -416,12 +416,7 @@ public final class WorldSkillMemory {
     }
 
     public String preferredToolFor(String blockId) {
-        Map<String, Integer> choices = this.toolsByBlock.get(normalize(blockId));
-        if (choices == null || choices.isEmpty()) return "";
-        return choices.entrySet().stream()
-                .max(Map.Entry.comparingByValue())
-                .map(Map.Entry::getKey)
-                .orElse("");
+        return "";
     }
 
     public String preferredBuildingBlock() {
@@ -538,30 +533,7 @@ public final class WorldSkillMemory {
     }
 
     public List<String> miningTargetsForCurrentNeeds(ServerPlayer actor) {
-        java.util.Set<String> requiredDrops = MinecraftCompletionPlanner.requiredDropIds(
-                actor, this.minecraftKnowledgeBase
-        );
-        if (requiredDrops.isEmpty()) {
-            Map<String, Integer> missingRawItems = this.missingRawItemsForCurrentGoals(actor);
-            if (missingRawItems.isEmpty()) return this.learnedResourceTargets();
-            requiredDrops = missingRawItems.keySet();
-        }
-
-        Map<String, Integer> supportedBlockCounts = new HashMap<>();
-        for (MiningExperience experience : this.recentMining) {
-            if (!experience.crosshairTarget()
-                    || experience.dropItem().isBlank()
-                    || !requiredDrops.contains(experience.dropItem())) {
-                continue;
-            }
-            supportedBlockCounts.merge(experience.blockId(), 1, Integer::sum);
-        }
-
-        java.util.Set<String> targets = new java.util.HashSet<>(this.learnedResourceTargets());
-        targets.addAll(supportedBlockCounts.keySet());
-        return targets.stream().sorted(Comparator.comparingInt(
-                (String id) -> supportedBlockCounts.getOrDefault(id, 0)
-        ).reversed()).toList();
+        return List.of();
     }
 
     private void collectMissingIngredients(
@@ -605,28 +577,7 @@ public final class WorldSkillMemory {
             int blockLight,
             boolean raining
     ) {
-        double best = 0.0D;
-        boolean night = Math.floorMod(dayTime, 24000L) >= 13000L
-                && Math.floorMod(dayTime, 24000L) < 23000L;
-        for (MiningExperience experience : this.recentMining) {
-            if (!experience.blockId().equals(normalize(blockId))
-                    || !experience.crosshairTarget()
-                    || !hasKnownPurpose(experience.purpose())) {
-                continue;
-            }
-            double score = experience.purposeConfidence() * 0.15D;
-            if (experience.dimension().equals(dimension)) score += 0.35D;
-            if (experience.biome().equals(biome)) score += 0.25D;
-            int demonstratedHeight = experience.y() - (int) Math.floor(experience.playerY());
-            score += Math.max(0.0D, 0.12D - Math.abs(demonstratedHeight - relativeHeight) * 0.03D);
-            boolean demonstratedNight = Math.floorMod(experience.dayTime(), 24000L) >= 13000L
-                    && Math.floorMod(experience.dayTime(), 24000L) < 23000L;
-            if (demonstratedNight == night) score += 0.05D;
-            score += Math.max(0.0D, 0.05D - Math.abs(experience.blockLight() - blockLight) * 0.003D);
-            if (experience.raining() == raining) score += 0.03D;
-            best = Math.max(best, score);
-        }
-        return best;
+        return 0.0D;
     }
     public String miningContextSummary() {
         long aimed = this.recentMining.stream().filter(MiningExperience::crosshairTarget).count();
@@ -672,38 +623,7 @@ public final class WorldSkillMemory {
     }
 
     public List<BlueprintBlock> latestBlueprint() {
-        if (this.recentPlacements.size() < 8) return List.of();
-        PlacementExperience anchor = this.recentPlacements.getLast();
-        Map<Long, PlacementExperience> unique = new HashMap<>();
-        for (PlacementExperience placement : this.recentPlacements) {
-            int dx = placement.x() - anchor.x();
-            int dy = placement.y() - anchor.y();
-            int dz = placement.z() - anchor.z();
-            if (anchor.tick() - placement.tick() > 12000L
-                    || Math.abs(dx) > 10 || Math.abs(dy) > 6 || Math.abs(dz) > 10) {
-                continue;
-            }
-            unique.put(BlockPos.asLong(placement.x(), placement.y(), placement.z()), placement);
-        }
-        if (unique.size() < 8) return List.of();
-        int minX = unique.values().stream().mapToInt(PlacementExperience::x).min().orElse(anchor.x());
-        int minY = unique.values().stream().mapToInt(PlacementExperience::y).min().orElse(anchor.y());
-        int minZ = unique.values().stream().mapToInt(PlacementExperience::z).min().orElse(anchor.z());
-        int maxX = unique.values().stream().mapToInt(PlacementExperience::x).max().orElse(minX);
-        int maxY = unique.values().stream().mapToInt(PlacementExperience::y).max().orElse(minY);
-        int maxZ = unique.values().stream().mapToInt(PlacementExperience::z).max().orElse(minZ);
-        if (maxX - minX > 12 || maxY - minY > 8 || maxZ - minZ > 12) return List.of();
-        return unique.values().stream()
-                .map(placement -> new BlueprintBlock(
-                        placement.blockId(),
-                        placement.x() - minX,
-                        placement.y() - minY,
-                        placement.z() - minZ
-                ))
-                .sorted(Comparator.comparingInt(BlueprintBlock::dy)
-                        .thenComparingInt(BlueprintBlock::dz)
-                        .thenComparingInt(BlueprintBlock::dx))
-                .toList();
+        return List.of();
     }
 
     public boolean craftOneAffordableRecipe(ServerPlayer actor, long tick) {
