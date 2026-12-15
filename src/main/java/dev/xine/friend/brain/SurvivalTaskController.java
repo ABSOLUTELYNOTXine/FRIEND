@@ -42,6 +42,7 @@ public final class SurvivalTaskController {
     private static final int MIN_BLUEPRINT_BLOCKS = 12;
     private static final int MAX_BLUEPRINT_BLOCKS = 128;
 
+    private final ObstacleAvoidanceController obstacleAvoidance = new ObstacleAvoidanceController();
     private BlockPos miningTarget;
     private long miningStartedAt = Long.MIN_VALUE;
     private long lastSwingTick = Long.MIN_VALUE;
@@ -81,6 +82,7 @@ public final class SurvivalTaskController {
             this.resetMining();
             this.resetPickupTracking();
             this.resetClimb();
+            this.obstacleAvoidance.reset();
             return Optional.empty();
         }
 
@@ -751,7 +753,10 @@ public final class SurvivalTaskController {
         }
 
         float targetYaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
-        float desiredYaw = PlanExecutor.steerAroundVisibleObstacles(frame.self(), frame.blocks(), targetYaw);
+        float desiredYaw = this.obstacleAvoidance.steer(
+                frame.self(), frame.blocks(), targetYaw,
+                new WorldVector(targetX, targetY, targetZ)
+        );
         float yawError = Mth.wrapDegrees(desiredYaw - frame.self().yaw());
         float absoluteYaw = Math.abs(yawError);
         float forward = absoluteYaw < 78.0F ? 0.88F : absoluteYaw < 115.0F ? 0.18F : 0.0F;
