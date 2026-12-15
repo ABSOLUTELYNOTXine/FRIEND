@@ -91,7 +91,7 @@ public final class FriendBrain {
         this.worldMemory.update(frame.blocks(), frame.gameTick());
         if (actor != null && actor.level() instanceof ServerLevel serverLevel) {
             this.structureKnowledge.tick(actor, serverLevel, frame.gameTick());
-            this.minecraftKnowledgeBase.tick(serverLevel, frame.gameTime());
+            this.minecraftKnowledgeBase.tick(serverLevel, frame.gameTick());
         }
         this.relationships.update(frame);
         MotivationState motivation = this.motivations.update(
