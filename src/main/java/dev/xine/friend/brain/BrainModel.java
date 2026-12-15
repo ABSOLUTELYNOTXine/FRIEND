@@ -1107,8 +1107,7 @@ final class PlanExecutor {
         boolean sprint = sprintGoal
                 && distance > sprintDistance
                 && forward > 0.6F
-                && frame.self().onGround()
-                && !frame.self().inWater();
+                && (frame.self().onGround() || frame.self().inWater());
 
         return new PlanExecution(new MotorCommand(
                 forward, strafe, false, false, sprint, true, desiredYaw, desiredPitch,

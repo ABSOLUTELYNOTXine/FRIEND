@@ -3,6 +3,7 @@ package dev.xine.friend.motor;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlayerMotorTest {
@@ -105,6 +106,25 @@ class PlayerMotorTest {
 
         assertEquals(0.0F, output.pitch(), 0.1F);
         assertEquals(0.0F, output.bodyYaw(), 0.1F);
+    }
+
+    @Test
+    void sprintInputRequiresForwardMovementAndValidState() {
+        assertTrue(PlayerMotor.isSprintInputAllowed(
+                true, 0.8F, false, false, true
+        ));
+        assertFalse(PlayerMotor.isSprintInputAllowed(
+                true, 0.04F, false, false, true
+        ));
+        assertFalse(PlayerMotor.isSprintInputAllowed(
+                true, 0.8F, true, false, true
+        ));
+        assertFalse(PlayerMotor.isSprintInputAllowed(
+                true, 0.8F, false, true, true
+        ));
+        assertFalse(PlayerMotor.isSprintInputAllowed(
+                true, 0.8F, false, false, false
+        ));
     }
 
     @Test

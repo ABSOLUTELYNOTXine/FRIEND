@@ -685,8 +685,7 @@ public final class SurvivalTaskController {
         float pitch = (float) -Math.toDegrees(Math.atan2(difference.y(), horizontal));
         boolean sprint = forward > 0.6F
                 && horizontal > 6.0D
-                && frame.self().onGround()
-                && !frame.self().inWater();
+                && (frame.self().onGround() || frame.self().inWater());
         return new MotorCommand(
                 forward,
                 strafe,

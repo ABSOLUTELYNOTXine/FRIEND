@@ -146,12 +146,13 @@ public final class FriendPlayer extends ServerPlayer {
         }
         this.lastDeferredMovementTick = serverTick;
 
-        boolean sprintAllowed = this.lastInput.sprint()
-                && this.pendingForwardInput > 0.05F
-                && !this.lastInput.sneak()
-                && !this.isInWater()
-                && !this.isUsingItem()
-                && this.canSprint();
+        boolean sprintAllowed = PlayerMotor.isSprintInputAllowed(
+                this.lastInput.sprint(),
+                this.pendingForwardInput,
+                this.lastInput.sneak(),
+                this.isUsingItem(),
+                this.canSprint()
+        );
         this.setShiftKeyDown(this.lastInput.sneak());
         this.setSprinting(sprintAllowed);
 
@@ -404,12 +405,13 @@ public final class FriendPlayer extends ServerPlayer {
             this.setXRot(output.pitch());
             this.setShiftKeyDown(input.sneak());
 
-            boolean sprintAllowed = input.sprint()
-                    && output.forwardInput() > 0.05F
-                    && !input.sneak()
-                    && !this.isInWater()
-                    && !this.isUsingItem()
-                    && this.canSprint();
+            boolean sprintAllowed = PlayerMotor.isSprintInputAllowed(
+                    input.sprint(),
+                    output.forwardInput(),
+                    input.sneak(),
+                    this.isUsingItem(),
+                    this.canSprint()
+            );
             this.setSprinting(sprintAllowed);
 
             if (input.jump() && !this.jumpWasPressed && this.onGround()) {
@@ -420,8 +422,10 @@ public final class FriendPlayer extends ServerPlayer {
             super.aiStep();
             this.applyLearnedActions(input, serverLevel);
 
-            if (sprintAllowed && this.canSprint() && !this.isInWater()
-                    && !this.isUsingItem() && !input.sneak() && !this.isSprinting()) {
+            if (sprintAllowed && PlayerMotor.isSprintInputAllowed(
+                    input.sprint(), output.forwardInput(), input.sneak(),
+                    this.isUsingItem(), this.canSprint()
+            ) && !this.isSprinting()) {
                 this.setSprinting(true);
             }
             return;

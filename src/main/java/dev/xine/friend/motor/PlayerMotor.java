@@ -26,6 +26,20 @@ public final class PlayerMotor {
     private float forwardInput;
     private float strafeInput;
 
+    public static boolean isSprintInputAllowed(
+            boolean requested,
+            float forwardInput,
+            boolean sneaking,
+            boolean usingItem,
+            boolean canSprint
+    ) {
+        return requested
+                && forwardInput > 0.05F
+                && !sneaking
+                && !usingItem
+                && canSprint;
+    }
+
     public void setLookTarget(float yaw, float pitch) {
         this.targetYaw = AngularMotionController.wrapDegrees(yaw);
         this.targetPitch = Mth.clamp(pitch, -90.0F, 90.0F);
