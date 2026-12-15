@@ -215,99 +215,7 @@ public final class WorldSkillMemory {
         this.recentMining.addAll(values);
     }
 
-    public void observeDemonstratorFrame(ServerPlayer demonstrator, PerceptionFrame frame) {
-        if (demonstrator == null || frame == null
-                || !(demonstrator.level() instanceof ServerLevel)) return;
-
-        List<MiningExperience> values = new ArrayList<>(this.recentMining);
-        boolean changed = false;
-        for (int i = values.size() - 1; i >= 0; i--) {
-            MiningExperience experience = values.get(i);
-            long age = frame.gameTick() - experience.tick();
-            if (age < 1L) continue;
-            if (age > 100L) break;
-            if (!experience.crosshairTarget()) continue;
-
-            MiningExperience updated = experience;
-            if (age <= 8L) {
-                BlockObservation revealed = frame.blocks().stream()
-                        .filter(BlockObservation::centerRay)
-                        .filter(BlockObservation::hit)
-                        .filter(block -> block.packedPosition()
-                                != BlockPos.asLong(experience.x(), experience.y(), experience.z()))
-                        .filter(block -> block.distance() > experience.distance() + 0.2D)
-                        .filter(block -> isResourceBlockId(block.blockId()))
-                        .findFirst()
-                        .orElse(null);
-                if (revealed != null) {
-                    String purpose = "REVEALS_RESOURCE:" + revealed.blockId();
-                    if (!hasPurposeToken(updated.purpose(), purpose)) {
-                        updated = updated.withPurpose(purpose, 0.96F);
-                        this.record("BREAK_INTENT", experience.blockId(), "",
-                                purpose, frame.gameTick(), experience.x(), experience.y(), experience.z());
-                    }
-                }
-            }
-
-            if (age >= 2L && age <= 40L && experience.blocksMovement()) {
-                double towardX = experience.x() + 0.5D - experience.playerX();
-                double towardZ = experience.z() + 0.5D - experience.playerZ();
-                double blockAlong = Math.sqrt(towardX * towardX + towardZ * towardZ);
-                if (blockAlong > 0.05D) {
-                    double directionX = towardX / blockAlong;
-                    double directionZ = towardZ / blockAlong;
-                    double movedX = demonstrator.getX() - experience.playerX();
-                    double movedZ = demonstrator.getZ() - experience.playerZ();
-                    double forwardProgress = movedX * directionX + movedZ * directionZ;
-                    double lateralProgress = Math.abs(-movedX * directionZ + movedZ * directionX);
-                    double verticalChange = Math.abs(demonstrator.getY() - experience.playerY());
-                    if (infersClearPath(
-                            true, true, blockAlong, forwardProgress, lateralProgress, verticalChange
-                    )) {
-                        String purpose = "CLEAR_PATH";
-                        if (!hasPurposeToken(updated.purpose(), purpose)) {
-                            updated = updated.withPurpose(purpose, 0.90F);
-                            this.record("BREAK_INTENT", experience.blockId(), "",
-                                    purpose, frame.gameTick(), experience.x(), experience.y(), experience.z());
-                        }
-                    }
-                }
-            }
-
-            if (updated != experience) {
-                values.set(i, updated);
-                changed = true;
-            }
-        }
-
-        if (changed) this.replaceMining(values);
-    }
-
-    static boolean infersClearPath(
-            boolean crosshairTarget,
-            boolean blocksMovement,
-            double blockAlong,
-            double forwardProgress,
-            double lateralProgress,
-            double verticalChange
-    ) {
-        return crosshairTarget
-                && blocksMovement
-                && blockAlong >= 0.35D
-                && blockAlong <= 4.5D
-                && forwardProgress >= blockAlong + 0.65D
-                && lateralProgress <= 1.35D
-                && verticalChange <= 1.6D;
-    }
-
-    static boolean isResourceBlockId(String blockId) {
-        if (blockId == null) return false;
-        String normalized = normalize(blockId);
-        return normalized.endsWith("_ore")
-                || normalized.equals("minecraft:ancient_debris");
-    }
-
-    private static boolean hasKnownPurpose(String purpose) {
+private static boolean hasKnownPurpose(String purpose) {
         return purpose != null && !purpose.isBlank() && !purpose.equals("UNKNOWN");
     }
 
@@ -319,15 +227,7 @@ public final class WorldSkillMemory {
         return false;
     }
 
-    private static boolean hasPurposeToken(String purpose, String expected) {
-        if (!hasKnownPurpose(purpose) || expected == null) return false;
-        for (String token : purpose.split("\\|")) {
-            if (token.equals(expected)) return true;
-        }
-        return false;
-    }
-
-    public void recordBlockPlace(String blockId, String itemId, long tick, int x, int y, int z) {
+public void recordBlockPlace(String blockId, String itemId, long tick, int x, int y, int z) {
         String block = normalize(blockId);
         String item = normalize(itemId);
         increment(this.blockPlaces, block);
@@ -471,24 +371,7 @@ public final class WorldSkillMemory {
         return total;
     }
 
-    private List<String> learnedResourceTargets() {
-        java.util.Set<String> targets = new java.util.HashSet<>();
-        for (MiningExperience experience : this.recentMining) {
-            if (!experience.crosshairTarget()) continue;
-            if (isResourceBlockId(experience.blockId()) && !experience.dropItem().isBlank()) {
-                targets.add(experience.blockId());
-            }
-            for (String token : experience.purpose().split("\\|")) {
-                if (token.startsWith("REVEALS_RESOURCE:")) {
-                    String target = token.substring("REVEALS_RESOURCE:".length());
-                    if (isResourceBlockId(target)) targets.add(target);
-                }
-            }
-        }
-        return targets.stream().sorted().toList();
-    }
-
-    private Map<String, Integer> missingRawItemsForCurrentGoals(ServerPlayer actor) {
+private Map<String, Integer> missingRawItemsForCurrentGoals(ServerPlayer actor) {
         Map<String, Integer> missingRawItems = new HashMap<>();
         List<BlueprintBlock> blueprint = this.latestBlueprint();
         if (blueprint.size() >= 12 && blueprint.size() <= 128) {
