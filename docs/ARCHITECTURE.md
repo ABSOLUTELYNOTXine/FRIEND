@@ -6,13 +6,13 @@ MOTUS is a server-side Minecraft player agent. Its body remains a real ServerPla
 
 The human demonstration recorder samples input every client tick (20 Hz). It records forward/strafe input, jump, sneak, sprint, attack/use, yaw and pitch deltas, hotbar transitions, a snapshot of the 41 player inventory slots, durability, cursor stack, menu type and slot count, UI click button and coordinates, and a key mask for drop, offhand swap, inventory, chat, pick-block, player list, and perspective.
 
-Server-side observation adds nearby visible entities, self state, health, hunger, armour, velocity, dimension, biome, day time and weather. Block perception casts 17 view rays and retains the nearest visible block observations. This is a sampled view, not a complete voxel scan of the world.
+Server-side observation adds nearby visible entities, self state, health, hunger, armour, velocity, dimension, biome, day time and weather. Block perception casts a 9-by-7 grid of 63 view rays from the demonstrator's exact client camera yaw and pitch. Every ray records a hit or a measured miss, angular offset, range, hit face, block identity, hardness, tool requirement, collision/fluid state and block light. This is a structured view sample, not a pixel-perfect screenshot or an omniscient world scan.
 
 World events are timestamped and attached to consecutive observation/action records: block placement and breaking, block clicks, crafting, smelting, item pickup/use, entity interaction, combat hits and kills, container open/close, and dimension changes. Placement records retain block ID, item ID and exact coordinates. The archive is JSONL format version 2 and preserves the next observation/action as the transition target.
 
 ## Temporal policy
 
-TemporalPolicy is the learned motor and action policy. It uses a 64-unit fast recurrent state and a 32-unit leaky slow state. Its 368 input features encode self and environment context, all player inventory slots, nearby entities, visible blocks, menu state, and recent interaction-event categories.
+TemporalPolicy is the learned motor and action policy. It uses a 64-unit fast recurrent state and a 32-unit leaky slow state. Its 1,481 input features encode self position and velocity, camera/body orientation, environment context, all 41 player inventory slots, nearby entities, 63 directional block-ray observations, menu state, and recent interaction-event categories.
 
 A 30-channel action head predicts movement, camera deltas, attack/use, hotbar selection, UI/key actions, and other recorded controls. The action-conditioned dynamics head receives the recurrent representation concatenated with the demonstrated or selected action and predicts the next observation vector. Online readout fitting uses recursive least squares with a forgetting factor; a bounded one-step gradient update also adjusts the recurrent input and recurrent matrices. The model learns from human demonstrations and also updates its next-state predictor from its own consecutive observations.
 

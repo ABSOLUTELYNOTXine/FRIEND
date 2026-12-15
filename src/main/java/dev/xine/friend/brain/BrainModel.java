@@ -125,11 +125,30 @@ record BlockObservation(
         long packedPosition,
         String blockId,
         double distance,
-        long observedAtTick
+        long observedAtTick,
+        float yawOffset,
+        float pitchOffset,
+        int faceX,
+        int faceY,
+        int faceZ,
+        boolean centerRay,
+        boolean hit,
+        float destroySpeed,
+        boolean requiresCorrectTool,
+        boolean solid,
+        boolean fluid,
+        int blockLight
 ) {
+    BlockObservation(long packedPosition, String blockId, double distance, long observedAtTick) {
+        this(packedPosition, blockId, distance, observedAtTick,
+                0.0F, 0.0F, 0, 0, 0, false, true, 0.0F, false, false, false, 0);
+    }
+
     BlockObservation {
         blockId = blockId == null ? "unknown" : blockId;
         distance = Math.max(0.0D, distance);
+        destroySpeed = Float.isFinite(destroySpeed) ? destroySpeed : 0.0F;
+        blockLight = Math.max(0, Math.min(15, blockLight));
     }
 }
 

@@ -17,14 +17,23 @@ import java.util.List;
 import java.util.SplittableRandom;
 
 public final class TemporalPolicy {
-    private static final int FEATURE_COUNT = 368;
     private static final int FAST_SIZE = 64;
     private static final int SLOW_SIZE = 32;
     private static final int READOUT_SIZE = FAST_SIZE + SLOW_SIZE + 1;
     private static final int ACTION_COUNT = 30;
     private static final int TRANSITION_READOUT_SIZE = READOUT_SIZE + ACTION_COUNT;
     private static final int MAX_ENTITIES = 7;
-    private static final int MAX_BLOCKS = 8;
+    private static final int MAX_BLOCKS = 64;
+    private static final int BLOCK_COUNT_FEATURE = 293;
+    private static final int BLOCK_FEATURE_OFFSET = 294;
+    private static final int BLOCK_FEATURES_PER_RAY = 18;
+    private static final int MENU_SLOT_FEATURE = BLOCK_FEATURE_OFFSET
+            + MAX_BLOCKS * BLOCK_FEATURES_PER_RAY;
+    private static final int CARRIED_ITEM_FEATURE = MENU_SLOT_FEATURE + 1;
+    private static final int EVENT_FEATURE_OFFSET = CARRIED_ITEM_FEATURE + 1;
+    private static final int EVENT_HASH_OFFSET = EVENT_FEATURE_OFFSET + 16;
+    private static final int SELF_CONTEXT_OFFSET = EVENT_HASH_OFFSET + 8;
+    private static final int FEATURE_COUNT = SELF_CONTEXT_OFFSET + 9;
     private static final float FORGETTING_FACTOR = 0.9975F;
     private static final float INITIAL_COVARIANCE = 18.0F;
     private static final int MIN_ACTION_SAMPLES = 128;
@@ -243,7 +252,7 @@ public final class TemporalPolicy {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 5);
+        tag.putInt("Version", 6);
         tag.putLong("ActionSamples", this.actionSamples);
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InterfaceSamples", this.interfaceSamples);
@@ -272,22 +281,18 @@ public final class TemporalPolicy {
     public void loadState(CompoundTag tag) {
         if (tag == null) return;
         int version = tag.getInt("Version");
-        if (version < 3 || version > 5) return;
+        if (version != 6) return;
         read(tag.getByteArray("ActionWeights"), this.actionWeights);
         read(tag.getByteArray("ActionCovariance"), this.actionCovariance);
-        if (version >= 4) {
-            read(tag.getByteArray("FastRecurrentWeights"), this.fastRecurrent);
-            read(tag.getByteArray("FastSlowWeights"), this.fastSlow);
-            readVector(tag.getByteArray("FastBias"), this.fastBias);
-            read(tag.getByteArray("SlowRecurrentWeights"), this.slowRecurrent);
-            readVector(tag.getByteArray("SlowBias"), this.slowBias);
-        }
-        if (version >= 5) {
-            read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
-            read(tag.getByteArray("PredictionCovariance"), this.predictionCovariance);
-            read(tag.getByteArray("FastInputWeights"), this.fastInput);
-            read(tag.getByteArray("SlowInputWeights"), this.slowInput);
-        }
+        read(tag.getByteArray("FastRecurrentWeights"), this.fastRecurrent);
+        read(tag.getByteArray("FastSlowWeights"), this.fastSlow);
+        readVector(tag.getByteArray("FastBias"), this.fastBias);
+        read(tag.getByteArray("SlowRecurrentWeights"), this.slowRecurrent);
+        readVector(tag.getByteArray("SlowBias"), this.slowBias);
+        read(tag.getByteArray("PredictionWeights"), this.predictionWeights);
+        read(tag.getByteArray("PredictionCovariance"), this.predictionCovariance);
+        read(tag.getByteArray("FastInputWeights"), this.fastInput);
+        read(tag.getByteArray("SlowInputWeights"), this.slowInput);
         readVector(tag.getByteArray("AgentFast"), this.agentFast);
         readVector(tag.getByteArray("AgentSlow"), this.agentSlow);
         readVector(tag.getByteArray("DemonstrationFast"), this.demonstrationFast);
@@ -295,10 +300,8 @@ public final class TemporalPolicy {
         this.actionSamples = Math.max(0L, tag.getLong("ActionSamples"));
         this.gameplaySamples = Math.max(0L, tag.getLong("GameplaySamples"));
         this.interfaceSamples = Math.max(0L, tag.getLong("InterfaceSamples"));
-        this.transitionSamples = version >= 5
-                ? Math.max(0L, tag.getLong("TransitionSamples")) : 0L;
-        this.selfTransitionSamples = version >= 5
-                ? Math.max(0L, tag.getLong("SelfTransitionSamples")) : 0L;
+        this.transitionSamples = Math.max(0L, tag.getLong("TransitionSamples"));
+        this.selfTransitionSamples = Math.max(0L, tag.getLong("SelfTransitionSamples"));
         this.lastActionLoss = finite(tag.getFloat("LastActionLoss"));
         this.lastPredictionLoss = finite(tag.getFloat("LastPredictionLoss"));
         this.pendingDemonstrationReadout = null;
@@ -653,17 +656,17 @@ public final class TemporalPolicy {
             features[22] = clamp(sample.mouseX() / (float) sample.screenWidth(), 0.0F, 1.0F);
             features[23] = clamp(sample.mouseY() / (float) sample.screenHeight(), 0.0F, 1.0F);
             features[318] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
-            features[342] = clamp(sample.menuSlotCount() / 128.0F, 0.0F, 1.0F);
-            features[343] = (float) Math.sin(sample.carriedItem().hashCode() * 0.000013D);
+            features[MENU_SLOT_FEATURE] = clamp(sample.menuSlotCount() / 128.0F, 0.0F, 1.0F);
+            features[CARRIED_ITEM_FEATURE] = (float) Math.sin(sample.carriedItem().hashCode() * 0.000013D);
             encodeInventory(features, ids, counts, damage);
         } else {
             for (int slot = 0; slot < actor.getInventory().getContainerSize(); slot++) {
                 if (!actor.getInventory().getItem(slot).isEmpty()) inventoryOccupied++;
             }
             features[18] = actor.getInventory().selected / 8.0F;
-            features[342] = clamp(actor.containerMenu.slots.size() / 128.0F, 0.0F, 1.0F);
+            features[MENU_SLOT_FEATURE] = clamp(actor.containerMenu.slots.size() / 128.0F, 0.0F, 1.0F);
             ItemStack carried = actor.containerMenu.getCarried();
-            features[343] = (float) Math.sin((carried.isEmpty() ? 0
+            features[CARRIED_ITEM_FEATURE] = (float) Math.sin((carried.isEmpty() ? 0
                     : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(carried.getItem()).toString().hashCode()) * 0.000013D);
             for (int slot = 0; slot < HumanActionPacket.INVENTORY_SLOT_COUNT; slot++) {
                 ItemStack stack = actor.getInventory().getItem(slot);
@@ -692,21 +695,47 @@ public final class TemporalPolicy {
         }
 
         var blocks = frame.blocks().stream()
-                .sorted(Comparator.comparingDouble(BlockObservation::distance))
                 .limit(MAX_BLOCKS)
                 .toList();
-        features[293] = blocks.size() / (float) MAX_BLOCKS;
+        features[BLOCK_COUNT_FEATURE] = blocks.size() / (float) MAX_BLOCKS;
         for (int i = 0; i < blocks.size(); i++) {
             BlockObservation block = blocks.get(i);
-            BlockPos position = BlockPos.of(block.packedPosition());
-            int offset = 294 + i * 6;
-            features[offset] = clamp((float) block.distance() / 12.0F, 0.0F, 1.0F);
-            features[offset + 1] = clamp((position.getX() + 0.5F - (float) self.position().x()) / 12.0F, -1.0F, 1.0F);
-            features[offset + 2] = clamp((position.getY() + 0.5F - (float) self.position().y()) / 12.0F, -1.0F, 1.0F);
-            features[offset + 3] = clamp((position.getZ() + 0.5F - (float) self.position().z()) / 12.0F, -1.0F, 1.0F);
-            encodeHash(block.blockId(), features, offset + 4);
+            int offset = BLOCK_FEATURE_OFFSET + i * BLOCK_FEATURES_PER_RAY;
+            features[offset] = block.hit() ? 1.0F : 0.0F;
+            features[offset + 1] = clamp((float) block.distance() / 24.0F, 0.0F, 1.0F);
+            features[offset + 2] = block.hit()
+                    ? clamp((BlockPos.getX(block.packedPosition()) + 0.5F - (float) self.position().x()) / 24.0F, -1.0F, 1.0F)
+                    : 0.0F;
+            features[offset + 3] = block.hit()
+                    ? clamp((BlockPos.getY(block.packedPosition()) + 0.5F - (float) self.position().y()) / 24.0F, -1.0F, 1.0F)
+                    : 0.0F;
+            features[offset + 4] = block.hit()
+                    ? clamp((BlockPos.getZ(block.packedPosition()) + 0.5F - (float) self.position().z()) / 24.0F, -1.0F, 1.0F)
+                    : 0.0F;
+            features[offset + 5] = block.yawOffset() / 72.0F;
+            features[offset + 6] = block.pitchOffset() / 45.0F;
+            features[offset + 7] = block.faceX();
+            features[offset + 8] = block.faceY();
+            features[offset + 9] = block.faceZ();
+            features[offset + 10] = block.centerRay() ? 1.0F : 0.0F;
+            encodeHash(block.blockId(), features, offset + 11);
+            features[offset + 13] = clamp(block.destroySpeed() / 10.0F, -1.0F, 1.0F);
+            features[offset + 14] = block.requiresCorrectTool() ? 1.0F : 0.0F;
+            features[offset + 15] = block.solid() ? 1.0F : 0.0F;
+            features[offset + 16] = block.fluid() ? 1.0F : 0.0F;
+            features[offset + 17] = block.blockLight() / 15.0F;
         }
-        features[319] = actor.isSprinting() ? 1.0F : 0.0F;
+
+        features[SELF_CONTEXT_OFFSET] = (float) Math.tanh(actor.getX() / 512.0D);
+        features[SELF_CONTEXT_OFFSET + 1] = (float) Math.tanh(actor.getY() / 128.0D);
+        features[SELF_CONTEXT_OFFSET + 2] = (float) Math.tanh(actor.getZ() / 512.0D);
+        features[SELF_CONTEXT_OFFSET + 3] = clamp((float) velocity.x / 0.7F, -1.0F, 1.0F);
+        features[SELF_CONTEXT_OFFSET + 4] = clamp((float) velocity.y / 0.7F, -1.0F, 1.0F);
+        features[SELF_CONTEXT_OFFSET + 5] = clamp((float) velocity.z / 0.7F, -1.0F, 1.0F);
+        double bodyYawRadians = Math.toRadians(actor.getYRot());
+        features[SELF_CONTEXT_OFFSET + 6] = (float) Math.sin(bodyYawRadians);
+        features[SELF_CONTEXT_OFFSET + 7] = (float) Math.cos(bodyYawRadians);
+        features[SELF_CONTEXT_OFFSET + 8] = actor.isSprinting() ? 1.0F : 0.0F;
         encodeEvents(features, events);
         return features;
     }
@@ -776,10 +805,13 @@ public final class TemporalPolicy {
                 case "ENTITY_KILL" -> 14;
                 default -> 15;
             };
-            features[344 + bucket] = Math.min(1.0F, features[344 + bucket] + 1.0F / count);
+            features[EVENT_FEATURE_OFFSET + bucket] = Math.min(
+                    1.0F,
+                    features[EVENT_FEATURE_OFFSET + bucket] + 1.0F / count
+            );
             int hash = event.hashCode();
             int slot = Math.floorMod(hash, 8);
-            features[360 + slot] += (hash & 1) == 0 ? 0.125F : -0.125F;
+            features[EVENT_HASH_OFFSET + slot] += (hash & 1) == 0 ? 0.125F : -0.125F;
         }
     }
 
