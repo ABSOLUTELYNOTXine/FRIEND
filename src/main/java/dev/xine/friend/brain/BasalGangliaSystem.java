@@ -9,7 +9,7 @@ import java.util.Arrays;
 
 public final class BasalGangliaSystem {
     public static final int ACTION_COUNT = 8;
-    public static final int STATE_SIZE = 28;
+    public static final int STATE_SIZE = 32;
     private static final double DISCOUNT = 0.94D;
     private static final double TRACE_DECAY = 0.82D;
     private static final double CRITIC_RATE = 0.018D;
@@ -45,7 +45,10 @@ public final class BasalGangliaSystem {
             PerceptionFrame frame,
             SelfModel.SelfSnapshot self,
             int newlyObservedCount,
-            boolean planFailed
+            boolean planFailed,
+            MotivationState motivation,
+            CognitiveWorkspace workspace,
+            NeuromodulatorSystem.NeuromodulatorState neuromodulators
     ) {
         if (frame == null || self == null || this.pendingState == null || this.pendingAction < 0) {
             return 0.0D;
@@ -71,7 +74,7 @@ public final class BasalGangliaSystem {
                 1.0D
         );
 
-        float[] nextState = this.encodeState(frame, self, null, null);
+        float[] nextState = this.encodeState(frame, self, motivation, workspace, neuromodulators);
         double nextValue = this.value(nextState);
         double temporalDifference = clamp(
                 reward + DISCOUNT * nextValue - this.pendingValue,
@@ -126,13 +129,14 @@ public final class BasalGangliaSystem {
             SelfModel.SelfSnapshot self,
             MotivationState motivation,
             CognitiveWorkspace workspace,
+            NeuromodulatorSystem.NeuromodulatorState neuromodulators,
             Goal goal,
             MotorCommand command,
             boolean survivalTaskActive
     ) {
         if (frame == null || self == null || motivation == null || workspace == null) return;
         int action = actionFor(goal, command, survivalTaskActive);
-        float[] state = this.encodeState(frame, self, motivation, workspace);
+        float[] state = this.encodeState(frame, self, motivation, workspace, neuromodulators);
         this.pendingState = state;
         this.pendingAction = action;
         this.pendingValue = (float) this.value(state);
@@ -166,7 +170,8 @@ public final class BasalGangliaSystem {
             PerceptionFrame frame,
             SelfModel.SelfSnapshot self,
             MotivationState motivation,
-            CognitiveWorkspace workspace
+            CognitiveWorkspace workspace,
+            NeuromodulatorSystem.NeuromodulatorState neuromodulators
     ) {
         float[] state = new float[STATE_SIZE];
         state[0] = clamp(self.health() / 20.0D, 0.0D, 1.0D);
@@ -216,6 +221,12 @@ public final class BasalGangliaSystem {
         state[25] = (float) clamp(self.movementCapacity(), 0.0D, 1.0D);
         state[26] = (float) clamp(self.hungerNeed(), 0.0D, 1.0D);
         state[27] = (float) clamp(self.injuryNeed(), 0.0D, 1.0D);
+        if (neuromodulators != null) {
+            state[28] = (float) neuromodulators.dopamineTone();
+            state[29] = (float) neuromodulators.norepinephrine();
+            state[30] = (float) neuromodulators.acetylcholine();
+            state[31] = (float) neuromodulators.serotonin();
+        }
         return state;
     }
 
