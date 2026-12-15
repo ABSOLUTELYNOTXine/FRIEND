@@ -34,6 +34,8 @@ public final class FriendBrain {
     private final MinecraftKnowledgeBase minecraftKnowledgeBase = new MinecraftKnowledgeBase();
     private final SelfModel selfModel = new SelfModel();
     private final CognitiveWorkspace cognitiveWorkspace = new CognitiveWorkspace();
+    private final NeuromodulatorSystem neuromodulators = new NeuromodulatorSystem();
+    private final BasalGangliaSystem basalGanglia = new BasalGangliaSystem();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -59,6 +61,7 @@ public final class FriendBrain {
     private long lastDamageTick = Long.MIN_VALUE;
     private float lastDamageAmount;
     private SelfModel.SelfSnapshot lastSelfSnapshot;
+    private boolean previousActionFailed;
 
     public FriendBrain(long seed) {
         this.goalSelector = new GoalSelector(seed);
@@ -94,11 +97,44 @@ public final class FriendBrain {
             this.minecraftKnowledgeBase.tick(serverLevel, frame.gameTick());
         }
         this.relationships.update(frame);
+        NeuromodulatorSystem.NeuromodulatorState previousNeuromodulators = this.neuromodulators.snapshot();
         MotivationState motivation = this.motivations.update(
-                frame, newlyObserved, this.lastSelfSnapshot
+                frame, newlyObserved, this.lastSelfSnapshot, previousNeuromodulators
         );
         this.publishSensoryContents(frame, actor, newlyObserved, motivation, this.lastSelfSnapshot);
         this.cognitiveWorkspace.competeAndBroadcast();
+        double rewardPredictionError = this.basalGanglia.observeOutcome(
+                frame,
+                this.lastSelfSnapshot,
+                newlyObserved.size(),
+                this.previousActionFailed,
+                motivation,
+                this.cognitiveWorkspace,
+                previousNeuromodulators
+        );
+        this.previousActionFailed = false;
+        NeuromodulatorSystem.NeuromodulatorState currentNeuromodulators = this.neuromodulators.update(
+                rewardPredictionError,
+                this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.NOVELTY),
+                Math.max(
+                        this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.OBSTACLE),
+                        this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.MEMORY_RECALL)
+                ),
+                this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.THREAT)
+        );
+        if (Math.abs(rewardPredictionError) > 0.12D) {
+            this.cognitiveWorkspace.publish(
+                    CognitiveWorkspace.ContentType.PREDICTION_ERROR,
+                    "reward:" + frame.gameTick(),
+                    null,
+                    null,
+                    Math.abs(rewardPredictionError),
+                    0.92D,
+                    Math.abs(rewardPredictionError),
+                    "reward_prediction_error=" + rewardPredictionError
+            );
+            this.cognitiveWorkspace.competeAndBroadcast();
+        }
         Optional<EntityObservation> focus = this.attention.select(
                 frame, newlyObserved, this.cognitiveWorkspace
         )
@@ -130,6 +166,11 @@ public final class FriendBrain {
             this.currentPlan = null;
             this.progressMonitor.reset();
         }
+
+        float[] actionSelectionState = this.basalGanglia.encodeState(
+                frame, this.lastSelfSnapshot, motivation, this.cognitiveWorkspace, currentNeuromodulators
+        );
+        candidate = this.basalGanglia.selectGoal(candidate, this.currentGoal, actionSelectionState);
 
         this.lastFrame = frame;
         this.lastMotivation = motivation;
@@ -200,6 +241,7 @@ public final class FriendBrain {
                 execution.command(), neural, frame.self()
         );
         if (execution.failed()) {
+            this.previousActionFailed = true;
             this.memory.recordEvent(
                     frame.gameTick(),
                     "PLAN_FAILED",
@@ -254,6 +296,7 @@ public final class FriendBrain {
         );
 
         if (stuck && this.currentPlan != null) {
+            this.previousActionFailed = true;
             this.currentPlan.fail();
             this.memory.recordEvent(
                     frame.gameTick(),
@@ -305,6 +348,17 @@ public final class FriendBrain {
                 selectedSlot,
                 0.0F,
                 0.0F
+        );
+
+        this.basalGanglia.rememberDecision(
+                frame,
+                this.lastSelfSnapshot,
+                motivation,
+                this.cognitiveWorkspace,
+                this.neuromodulators.snapshot(),
+                this.currentGoal,
+                command,
+                survivalTaskActive
         );
 
         return new BrainOutput(
@@ -629,6 +683,8 @@ public final class FriendBrain {
                 .append(",\"knownStructures\":").append(this.structureKnowledge.knownStructureCount())
                 .append(",\"selfModel\":").append(this.selfModel.diagnosticsJson(this.lastSelfSnapshot))
                 .append(",\"cognitiveWorkspace\":").append(this.cognitiveWorkspace.diagnosticsJson())
+                .append(",\"neuromodulators\":").append(this.neuromodulators.diagnosticsJson())
+                .append(",\"basalGanglia\":").append(this.basalGanglia.diagnosticsJson())
                 .append(",\"self\":{\"position\":[")
                 .append(this.lastFrame.self().position().x()).append(',')
                 .append(this.lastFrame.self().position().y()).append(',')
@@ -902,6 +958,9 @@ public final class FriendBrain {
         root.put("StructureKnowledge", this.structureKnowledge.saveState());
         root.put("SelfModel", this.selfModel.saveState());
         root.put("CognitiveWorkspace", this.cognitiveWorkspace.saveState());
+        root.put("Neuromodulators", this.neuromodulators.saveState());
+        root.put("BasalGanglia", this.basalGanglia.saveState());
+        root.putBoolean("PreviousActionFailed", this.previousActionFailed);
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
         root.putFloat("LastDamageAmount", this.lastDamageAmount);
@@ -976,6 +1035,13 @@ public final class FriendBrain {
         if (root.contains("CognitiveWorkspace", Tag.TAG_COMPOUND)) {
             this.cognitiveWorkspace.loadState(root.getCompound("CognitiveWorkspace"));
         }
+        if (root.contains("Neuromodulators", Tag.TAG_COMPOUND)) {
+            this.neuromodulators.loadState(root.getCompound("Neuromodulators"));
+        }
+        if (root.contains("BasalGanglia", Tag.TAG_COMPOUND)) {
+            this.basalGanglia.loadState(root.getCompound("BasalGanglia"));
+        }
+        this.previousActionFailed = root.getBoolean("PreviousActionFailed");
         this.minecraftKnowledgeBase.reset();
 
         this.currentGoal = null;
