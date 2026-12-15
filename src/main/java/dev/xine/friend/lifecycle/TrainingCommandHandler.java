@@ -65,7 +65,12 @@ public final class TrainingCommandHandler {
                 + " inventory=" + friend.getFriendBrain().learnedInventorySampleCount()
                 + " hotbar=" + friend.getFriendBrain().learnedHotbarSampleCount()
                 + " switches=" + friend.getFriendBrain().learnedHotbarSwitchSampleCount()
-                + " loss=" + friend.getFriendBrain().learnedTrainingLoss()
+                + " legacyLoss=" + friend.getFriendBrain().learnedTrainingLoss()
+                + " temporalActions=" + friend.getFriendBrain().learnedTemporalActionSamples()
+                + " temporalGameplay=" + friend.getFriendBrain().learnedTemporalGameplaySamples()
+                + " temporalTransitions=" + friend.getFriendBrain().learnedTemporalTransitionSamples()
+                + " temporalActionLoss=" + friend.getFriendBrain().learnedTemporalActionLoss()
+                + " temporalPredictionLoss=" + friend.getFriendBrain().learnedTemporalPredictionLoss()
                 + " policy=" + (friend.getFriendBrain().externalPolicyLoaded() ? "offline" : "online")
                 + " worldSkills={" + friend.getFriendBrain().worldSkillSummary() + "}"
                 : " model=not_loaded";

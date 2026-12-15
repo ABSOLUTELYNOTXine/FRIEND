@@ -163,13 +163,18 @@ public final class HumanTrainingManager {
             long trained = friend.getFriendBrain().learnedDemonstrationCount();
             if (trained > 0L && trained % 100L == 0L) {
                 LOGGER.info(
-                        "[FRIEND_LEARNING] owner={} recorded={} trained={} gameplay={} inventory={} loss={} replay=online",
+                        "[FRIEND_LEARNING] owner={} recorded={} trained={} gameplay={} inventory={} legacyLoss={} temporalActions={} temporalGameplay={} temporalTransitions={} temporalActionLoss={} temporalPredictionLoss={} replay=online",
                         sender.getGameProfile().getName(),
                         worldData.getRecordedTrainingSamples(),
                         trained,
                         friend.getFriendBrain().learnedGameplaySampleCount(),
                         friend.getFriendBrain().learnedInventorySampleCount(),
-                        friend.getFriendBrain().learnedTrainingLoss()
+                        friend.getFriendBrain().learnedTrainingLoss(),
+                        friend.getFriendBrain().learnedTemporalActionSamples(),
+                        friend.getFriendBrain().learnedTemporalGameplaySamples(),
+                        friend.getFriendBrain().learnedTemporalTransitionSamples(),
+                        friend.getFriendBrain().learnedTemporalActionLoss(),
+                        friend.getFriendBrain().learnedTemporalPredictionLoss()
                 );
             }
         } catch (RuntimeException exception) {

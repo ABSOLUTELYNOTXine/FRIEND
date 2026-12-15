@@ -202,7 +202,7 @@ public final class TemporalPolicy {
             lookYaw = wrapYaw(baseYaw + yawStep);
             lookPitch = clamp(basePitch + pitchStep, -80.0F, 80.0F);
             if (!hasLookTarget) {
-                hasLookTarget = Math.abs(yawStep) > 0.12F || Math.abs(pitchStep) > 0.12F;
+                hasLookTarget = confidence > 0.15F;
             }
         }
 

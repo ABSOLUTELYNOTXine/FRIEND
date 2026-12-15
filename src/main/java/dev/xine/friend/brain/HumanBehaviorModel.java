@@ -305,6 +305,26 @@ public final class HumanBehaviorModel {
         return this.temporalPolicy.diagnosticsJson();
     }
 
+    public long temporalActionSamples() {
+        return this.temporalPolicy.actionSamples();
+    }
+
+    public long temporalGameplaySamples() {
+        return this.temporalPolicy.gameplaySamples();
+    }
+
+    public long temporalTransitionSamples() {
+        return this.temporalPolicy.transitionSamples();
+    }
+
+    public float temporalActionLoss() {
+        return this.temporalPolicy.actionLoss();
+    }
+
+    public float temporalPredictionLoss() {
+        return this.temporalPolicy.predictionLoss();
+    }
+
     public long gameplaySamples() {
         return this.gameplaySamples;
     }

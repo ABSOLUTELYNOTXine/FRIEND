@@ -16,6 +16,6 @@ Detailed diagnostics are emitted at debug level. The ordinary info log retains c
 | [FRIEND_TRAINING_ARCHIVE] | Path of the JSONL demonstration archive |
 | [FRIEND_TRAINING_ERROR] | Rejected/failed training sample or exception |
 
-Training archives use JSONL version 3. Each record links a perception snapshot and action to the next snapshot/action, timestamp deltas, a continuity flag, and server-observed interaction events. Block placement/break records include the block and item identifiers and exact world coordinates.
+Training archives use JSONL version 3. Each record links a perception snapshot and action to the next snapshot/action, timestamp deltas, a continuity flag, and server-observed interaction events. Block placement/break records include the block and item identifiers and exact world coordinates. The archive's legacy `trainingLoss` field belongs to the 88-feature fallback model. The `[FRIEND_LEARNING]` log and `/friend training status` report it separately from the main temporal policy's action loss and next-state prediction loss.
 
 To inspect a training session, enable debug logging for temporal/perception details and locate the archive path from [FRIEND_TRAINING_ARCHIVE] in the server log. The archive is written under the world directory at friend-training/<owner UUID>/.

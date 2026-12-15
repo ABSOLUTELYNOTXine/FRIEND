@@ -388,6 +388,26 @@ public final class FriendBrain {
         return this.humanBehaviorModel.averageLoss();
     }
 
+    public long learnedTemporalActionSamples() {
+        return this.humanBehaviorModel.temporalActionSamples();
+    }
+
+    public long learnedTemporalGameplaySamples() {
+        return this.humanBehaviorModel.temporalGameplaySamples();
+    }
+
+    public long learnedTemporalTransitionSamples() {
+        return this.humanBehaviorModel.temporalTransitionSamples();
+    }
+
+    public float learnedTemporalActionLoss() {
+        return this.humanBehaviorModel.temporalActionLoss();
+    }
+
+    public float learnedTemporalPredictionLoss() {
+        return this.humanBehaviorModel.temporalPredictionLoss();
+    }
+
     public void reportDamage(
             UUID attackerId,
             double attackerX,
