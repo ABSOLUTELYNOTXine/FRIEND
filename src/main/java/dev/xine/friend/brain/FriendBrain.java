@@ -727,15 +727,23 @@ public final class FriendBrain {
                                 goal.getDouble("TargetZ")
                         )
                         : null;
-                this.currentGoal = new Goal(
-                        type,
-                        targetEntity,
-                        targetPosition,
-                        goal.getInt("Priority"),
-                        goal.getLong("ExpiresAt"),
-                        goal.getString("Rationale")
-                );
-                this.currentPlan = this.planner.createPlan(this.currentGoal);
+                boolean playerTarget = targetEntity != null
+                        && this.memory.getEntity(targetEntity)
+                        .map(entity -> entity.kind() == EntityKind.PLAYER)
+                        .orElse(false);
+                if (type != GoalType.APPROACH_PLAYER
+                        && type != GoalType.SOCIALIZE
+                        && !(type == GoalType.OBSERVE && playerTarget)) {
+                    this.currentGoal = new Goal(
+                            type,
+                            targetEntity,
+                            targetPosition,
+                            goal.getInt("Priority"),
+                            goal.getLong("ExpiresAt"),
+                            goal.getString("Rationale")
+                    );
+                    this.currentPlan = this.planner.createPlan(this.currentGoal);
+                }
             } catch (IllegalArgumentException ignored) {
                 this.currentGoal = null;
                 this.currentPlan = null;
