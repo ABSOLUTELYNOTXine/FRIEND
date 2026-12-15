@@ -100,6 +100,98 @@ public final class CerebellarForwardModel {
         return prediction;
     }
 
+    public MotorCommand refineCommand(
+            float[] state,
+            MotorCommand command,
+            SelfModel.SelfSnapshot self,
+            WorldVector desiredDirection
+    ) {
+        if (state == null || state.length != STATE_FEATURES || command == null
+                || self == null || !command.hasMovementTarget()
+                || command.forward() <= 0.05F || this.transitions < 80L) {
+            return command;
+        }
+
+        double confidence = Math.min(1.0D, this.transitions / 320.0D)
+                * clamp(1.0D - this.averagePredictionError * 1.8D, 0.0D, 1.0D);
+        if (confidence < 0.12D) return command;
+
+        WorldVector direction = desiredDirection == null
+                ? new WorldVector(
+                        -Math.sin(Math.toRadians(command.movementYaw())),
+                        0.0D,
+                        Math.cos(Math.toRadians(command.movementYaw()))
+                )
+                : desiredDirection.normalizeHorizontal();
+        if (direction.horizontalLength() < 1.0E-5D) return command;
+
+        float bestForward = command.forward();
+        float bestStrafe = command.strafe();
+        double bestScore = this.scoreCommand(state, command, direction);
+
+        float[] forwardCandidates = {
+                command.forward(),
+                Math.max(0.0F, command.forward() - 0.12F),
+                Math.min(1.0F, command.forward() + 0.10F)
+        };
+        float[] strafeCandidates = {
+                command.strafe(),
+                Math.max(-0.35F, command.strafe() - 0.12F),
+                Math.min(0.35F, command.strafe() + 0.12F)
+        };
+
+        for (float forward : forwardCandidates) {
+            for (float strafe : strafeCandidates) {
+                MotorCommand candidate = withAxes(command, forward, strafe);
+                double score = this.scoreCommand(state, candidate, direction);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestForward = forward;
+                    bestStrafe = strafe;
+                }
+            }
+        }
+
+        double baseline = this.scoreCommand(state, command, direction);
+        if (bestScore - baseline < 0.025D) return command;
+
+        float correction = (float) Math.min(0.30D, confidence * 0.30D);
+        float forward = command.forward() + (bestForward - command.forward()) * correction;
+        float strafe = command.strafe() + (bestStrafe - command.strafe()) * correction;
+        return withAxes(command, forward, strafe);
+    }
+
+    private double scoreCommand(float[] state, MotorCommand command, WorldVector direction) {
+        double[] predicted = this.predict(state, command);
+        double forwardProgress = predicted[0] * 0.65D * direction.x()
+                + predicted[2] * 0.65D * direction.z();
+        double verticalCost = Math.abs(predicted[1]) * 0.65D * 0.06D;
+        double healthCost = Math.max(0.0D, -predicted[6]) * 0.18D;
+        double foodCost = Math.max(0.0D, -predicted[7]) * 0.035D;
+        return forwardProgress - verticalCost - healthCost - foodCost
+                - Math.abs(command.strafe()) * 0.012D;
+    }
+
+    private static MotorCommand withAxes(MotorCommand command, float forward, float strafe) {
+        return new MotorCommand(
+                forward,
+                strafe,
+                command.jump(),
+                command.sneak(),
+                command.sprint(),
+                command.hasLookTarget(),
+                command.lookYaw(),
+                command.lookPitch(),
+                command.focusEntityId(),
+                command.description(),
+                command.hasMovementTarget(),
+                command.movementYaw(),
+                command.hasBodyYawTarget(),
+                command.bodyYawTarget()
+        );
+    }
+
+
     private float[] encodeAction(float[] state, MotorCommand command) {
         float[] input = new float[INPUT_SIZE];
         System.arraycopy(state, 0, input, 0, STATE_FEATURES);
