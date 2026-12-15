@@ -165,7 +165,7 @@ public final class MinecraftKnowledgeBase {
             int height = recipe instanceof ShapedRecipe shaped ? shaped.getHeight() : 0;
             RecipeFact fact = new RecipeFact(
                     recipe.getId().toString(),
-                    recipe.getType().toString(),
+                    String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType())),
                     outputId,
                     result.getCount(),
                     width,
