@@ -335,7 +335,7 @@ public final class SurvivalTaskController {
         }
 
         if (this.lastPlacementTick != Long.MIN_VALUE && frame.gameTick() - this.lastPlacementTick < 3L) {
-            return Optional.of(MotorCommand.idle("Continuing a learned construction pattern"));
+            return Optional.of(MotorCommand.idle("Continuing the active construction plan"));
         }
 
         for (WorldSkillMemory.BlueprintBlock block : blueprint) {
@@ -361,7 +361,7 @@ public final class SurvivalTaskController {
                 return Optional.of(this.moveToward(
                         actor, demonstrator, level, skills, frame,
                         target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
-                        "Finding a place to continue the learned base",
+                        "Finding a valid building site",
                         true
                 ));
             }
@@ -371,7 +371,7 @@ public final class SurvivalTaskController {
                 return Optional.of(this.moveToward(
                         actor, demonstrator, level, skills, frame,
                         target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D,
-                        "Moving to the next block in a learned base",
+                        "Moving to the next placement position",
                         true
                 ));
             }
@@ -399,18 +399,18 @@ public final class SurvivalTaskController {
                         yawTo(frame.self().position(), target.getX() + 0.5D, target.getZ() + 0.5D),
                         pitchTo(frame.self().position(), target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D),
                         null,
-                        "Placing a block from a demonstrated construction pattern",
+                        "Placing a block required by the construction plan",
                         false,
                         0.0F
                 ));
             }
-            return Optional.of(MotorCommand.idle("Adjusting the placement angle for a learned build"));
+            return Optional.of(MotorCommand.idle("Adjusting the placement angle"));
         }
 
         this.completedBuildSignature = signature;
         this.buildOrigin = null;
         this.activeBuildSignature = "";
-        return Optional.of(MotorCommand.idle("Finished constructing a copy of the observed base"));
+        return Optional.of(MotorCommand.idle("Finished the construction plan"));
     }
 
     private BlockPos findBuildOrigin(
@@ -514,7 +514,7 @@ public final class SurvivalTaskController {
             return Optional.empty();
         }
 
-        if (!equipLearnedTool(actor, skills.preferredToolFor(blockId), state)) {
+        if (!equipBestTool(actor, state)) {
             level.destroyBlockProgress(actor.getId(), target, -1);
             this.resetMining();
             return Optional.empty();
@@ -526,7 +526,7 @@ public final class SurvivalTaskController {
             return Optional.of(this.moveToward(
                     actor, demonstrator, level, skills, frame,
                     targetCenter.x, targetCenter.y, targetCenter.z,
-                    "Approaching a resource block learned from the player",
+                    "Approaching a resource required by the active goal",
                     true
             ));
         }
@@ -602,7 +602,7 @@ public final class SurvivalTaskController {
                     destroyed
                             ? ("CLEAR_PATH".equals(this.miningPurpose)
                             ? "Removed a solid block obstructing the selected route"
-                            : "Finished mining a demonstrated resource block")
+                            : "Finished mining a required resource")
                             : "Mining attempt failed; checking the world again"
             ));
         }
@@ -613,7 +613,7 @@ public final class SurvivalTaskController {
                 yawTo(frame.self().position(), targetCenter.x, targetCenter.z),
                 pitchTo(frame.self().position(), targetCenter.x, targetCenter.y, targetCenter.z),
                 null,
-                "Mining a resource with a demonstrated tool choice",
+                "Mining a resource with a suitable vanilla tool",
                 false,
                 0.0F
         ));
@@ -1046,7 +1046,7 @@ public final class SurvivalTaskController {
         return destroySpeed > 1.01F;
     }
 
-    private static boolean equipLearnedTool(ServerPlayer actor, String learnedTool, BlockState state) {
+    private static boolean equipBestTool(ServerPlayer actor, BlockState state) {
         int bestInventorySlot = -1;
         float bestScore = Float.NEGATIVE_INFINITY;
 
@@ -1054,11 +1054,7 @@ public final class SurvivalTaskController {
             ItemStack stack = actor.getInventory().getItem(slot);
             if (!isEffectiveMiningTool(stack, state)) continue;
 
-            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             float score = stack.getDestroySpeed(state);
-            if (!learnedTool.isBlank() && learnedTool.equals(itemId)) {
-                score += 0.05F;
-            }
             if (score > bestScore) {
                 bestScore = score;
                 bestInventorySlot = slot;
