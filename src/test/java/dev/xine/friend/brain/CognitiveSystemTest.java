@@ -282,6 +282,22 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void missedBlockRaysDoNotCreatePhantomObstacles() {
+        SelfState self = new SelfState(
+                WorldVector.ZERO, 0.0F, 0.0F, 20.0F, 20.0F, true, false, "overworld"
+        );
+        BlockObservation miss = new BlockObservation(
+                new BlockPos(0, 64, 2).asLong(), "minecraft:air", 2.0D, 1L,
+                0.0F, 0.0F, 0, 0, 0, false, false, 0.0F, false, false, false, 0
+        );
+        ObstacleAvoidanceController controller = new ObstacleAvoidanceController();
+
+        assertEquals(0.0F, controller.steer(
+                self, List.of(miss), 0.0F, new WorldVector(0.0D, 0.0D, 10.0D)
+        ));
+    }
+
+    @Test
     void miningToolSelectionRejectsNonToolsAndHonorsHarvestRequirements() {
         assertFalse(SurvivalTaskController.isEffectiveMiningTool(false, false, 1.0F));
         assertFalse(SurvivalTaskController.isEffectiveMiningTool(true, false, 1.0F));
