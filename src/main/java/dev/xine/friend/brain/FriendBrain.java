@@ -32,6 +32,8 @@ public final class FriendBrain {
     private final SurvivalTaskController survivalTaskController = new SurvivalTaskController();
     private final StructureKnowledge structureKnowledge = new StructureKnowledge();
     private final MinecraftKnowledgeBase minecraftKnowledgeBase = new MinecraftKnowledgeBase();
+    private final SelfModel selfModel = new SelfModel();
+    private final CognitiveWorkspace cognitiveWorkspace = new CognitiveWorkspace();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -56,6 +58,7 @@ public final class FriendBrain {
     private UUID recentDamagerId;
     private long lastDamageTick = Long.MIN_VALUE;
     private float lastDamageAmount;
+    private SelfModel.SelfSnapshot lastSelfSnapshot;
 
     public FriendBrain(long seed) {
         this.goalSelector = new GoalSelector(seed);
@@ -82,15 +85,23 @@ public final class FriendBrain {
             this.progressMonitor.reset();
         }
 
+        this.cognitiveWorkspace.beginTick(frame.gameTick());
+        this.lastSelfSnapshot = this.selfModel.update(frame, actor);
         Set<UUID> newlyObserved = this.memory.update(frame);
         this.worldMemory.update(frame.blocks(), frame.gameTick());
         if (actor != null && actor.level() instanceof ServerLevel serverLevel) {
             this.structureKnowledge.tick(actor, serverLevel, frame.gameTick());
-            this.minecraftKnowledgeBase.tick(serverLevel, frame.gameTick());
+            this.minecraftKnowledgeBase.tick(serverLevel, frame.gameTime());
         }
         this.relationships.update(frame);
-        MotivationState motivation = this.motivations.update(frame, newlyObserved);
-        Optional<EntityObservation> focus = this.attention.select(frame, newlyObserved)
+        MotivationState motivation = this.motivations.update(
+                frame, newlyObserved, this.lastSelfSnapshot
+        );
+        this.publishSensoryContents(frame, actor, newlyObserved, motivation, this.lastSelfSnapshot);
+        this.cognitiveWorkspace.competeAndBroadcast();
+        Optional<EntityObservation> focus = this.attention.select(
+                frame, newlyObserved, this.cognitiveWorkspace
+        )
                 .filter(entity -> entity.kind() != EntityKind.PLAYER);
         this.workingMemory.updateFocus(focus);
         NeuralPolicy.NeuralDecision neural = this.neuralPolicy.evaluate(
@@ -126,6 +137,19 @@ public final class FriendBrain {
         this.lastFocus = focus;
         this.lastNewlyObserved = Set.copyOf(newlyObserved);
         this.lastCandidate = candidate;
+        if (candidate != null) {
+            this.cognitiveWorkspace.publish(
+                    CognitiveWorkspace.ContentType.ACTIVE_INTENTION,
+                    candidate.key(),
+                    candidate.targetEntityId(),
+                    candidate.targetPosition(),
+                    0.72D,
+                    0.85D,
+                    candidate.type() == GoalType.ESCAPE ? 1.0D : 0.18D,
+                    candidate.rationale()
+            );
+        }
+        this.cognitiveWorkspace.competeAndBroadcast();
         this.lastPlayerReleaseReason = this.updatePlayerEngagement(frame, motivation, neural, actor);
 
         boolean waitingForReaction = false;
@@ -300,6 +324,138 @@ public final class FriendBrain {
         );
     }
 
+    private void publishSensoryContents(
+            PerceptionFrame frame,
+            ServerPlayer actor,
+            Set<UUID> newlyObserved,
+            MotivationState motivation,
+            SelfModel.SelfSnapshot self
+    ) {
+        for (EntityObservation entity : frame.entities()) {
+            if (!entity.visible()) continue;
+            if (entity.kind() == EntityKind.HOSTILE) {
+                double proximity = Math.max(0.0D, 1.0D - entity.distance() / 20.0D);
+                this.cognitiveWorkspace.publish(
+                        CognitiveWorkspace.ContentType.THREAT,
+                        entity.typeId() + ":" + entity.id(),
+                        entity.id(),
+                        entity.position(),
+                        proximity,
+                        0.92D,
+                        Math.max(0.1D, 1.0D - entity.distance() / 12.0D),
+                        "visible_hostile"
+                );
+            }
+
+            if (newlyObserved.contains(entity.id())) {
+                this.cognitiveWorkspace.publish(
+                        CognitiveWorkspace.ContentType.NOVELTY,
+                        entity.typeId() + ":" + entity.id(),
+                        entity.id(),
+                        entity.position(),
+                        entity.kind() == EntityKind.HOSTILE ? 0.4D : 0.82D,
+                        0.86D,
+                        0.12D,
+                        "first_direct_observation"
+                );
+            }
+
+            if (entity.kind() == EntityKind.PLAYER && entity.lookingAtSelf()) {
+                this.cognitiveWorkspace.publish(
+                        CognitiveWorkspace.ContentType.SOCIAL_CUE,
+                        entity.id().toString(),
+                        entity.id(),
+                        entity.position(),
+                        0.64D,
+                        0.8D,
+                        0.16D,
+                        "player_attention_detected"
+                );
+            }
+        }
+
+        BlockObservation nearestObstacle = frame.blocks().stream()
+                .filter(BlockObservation::hit)
+                .filter(BlockObservation::solid)
+                .filter(BlockObservation::centerRay)
+                .filter(block -> block.distance() <= 4.0D)
+                .min(java.util.Comparator.comparingDouble(BlockObservation::distance))
+                .orElse(null);
+        if (nearestObstacle != null) {
+            this.cognitiveWorkspace.publish(
+                    CognitiveWorkspace.ContentType.OBSTACLE,
+                    nearestObstacle.blockId() + ":" + nearestObstacle.packedPosition(),
+                    null,
+                    new WorldVector(
+                            net.minecraft.core.BlockPos.of(nearestObstacle.packedPosition()).getX() + 0.5D,
+                            net.minecraft.core.BlockPos.of(nearestObstacle.packedPosition()).getY() + 0.5D,
+                            net.minecraft.core.BlockPos.of(nearestObstacle.packedPosition()).getZ() + 0.5D
+                    ),
+                    Math.max(0.0D, 1.0D - nearestObstacle.distance() / 4.0D),
+                    0.96D,
+                    Math.max(0.0D, 1.0D - nearestObstacle.distance() / 2.5D),
+                    "center_view_ray_blocking_path"
+            );
+        }
+
+        if (self.hungerNeed() > 0.05D) {
+            this.cognitiveWorkspace.publish(
+                    CognitiveWorkspace.ContentType.BODY_NEED,
+                    "hunger",
+                    null,
+                    null,
+                    self.hungerNeed(),
+                    0.98D,
+                    self.hungerNeed(),
+                    "food_level_and_energy_reserve"
+            );
+        }
+        if (self.injuryNeed() > 0.04D) {
+            this.cognitiveWorkspace.publish(
+                    CognitiveWorkspace.ContentType.BODY_NEED,
+                    "injury",
+                    null,
+                    null,
+                    self.injuryNeed(),
+                    0.98D,
+                    Math.max(self.injuryNeed(), self.fallRisk()),
+                    "health_and_fall_risk"
+            );
+        }
+
+        if (actor != null) {
+            String stage = MinecraftCompletionPlanner.stage(actor);
+            this.cognitiveWorkspace.publish(
+                    CognitiveWorkspace.ContentType.TASK_CONTEXT,
+                    "survival_stage:" + stage,
+                    null,
+                    null,
+                    0.36D,
+                    0.8D,
+                    0.08D,
+                    "inventory_and_recipe_dependency_context"
+            );
+        }
+
+        List<MemoryEvent> episodes = this.memory.recentEpisodes();
+        if (!episodes.isEmpty()) {
+            MemoryEvent latest = episodes.get(episodes.size() - 1);
+            long age = Math.max(0L, frame.gameTick() - latest.tick());
+            if (age <= 80L) {
+                this.cognitiveWorkspace.publish(
+                        CognitiveWorkspace.ContentType.MEMORY_RECALL,
+                        latest.kind() + ":" + latest.tick(),
+                        latest.subjectId(),
+                        null,
+                        Math.max(0.0D, 1.0D - age / 80.0D),
+                        0.78D,
+                        latest.kind().equals("DAMAGED") || latest.kind().equals("BLOCKED") ? 0.7D : 0.12D,
+                        latest.detail()
+                );
+            }
+        }
+    }
+
     private static ServerPlayer findTrainingDemonstrator(ServerPlayer actor) {
         if (actor == null || actor.getServer() == null) return null;
         UUID ownerId = AgentWorldData.get(actor.getServer()).getTrainingOwnerId();
@@ -471,7 +627,8 @@ public final class FriendBrain {
                 .append(",\"knowledge\":").append(this.minecraftKnowledgeBase.diagnosticsJson())
                 .append(",\"knownChests\":").append(this.structureKnowledge.knownChestCount())
                 .append(",\"knownStructures\":").append(this.structureKnowledge.knownStructureCount())
-                .append(",\"selfLearning\":").append(this.humanBehaviorModel.autonomousDiagnosticsJson())
+                .append(",\"selfModel\":").append(this.selfModel.diagnosticsJson(this.lastSelfSnapshot))
+                .append(",\"cognitiveWorkspace\":").append(this.cognitiveWorkspace.diagnosticsJson())
                 .append(",\"self\":{\"position\":[")
                 .append(this.lastFrame.self().position().x()).append(',')
                 .append(this.lastFrame.self().position().y()).append(',')
@@ -743,7 +900,8 @@ public final class FriendBrain {
         root.put("WorldSkillMemory", this.worldSkillMemory.saveState());
         root.put("SurvivalTaskController", this.survivalTaskController.saveState());
         root.put("StructureKnowledge", this.structureKnowledge.saveState());
-        root.put("MinecraftKnowledge", new CompoundTag());
+        root.put("SelfModel", this.selfModel.saveState());
+        root.put("CognitiveWorkspace", this.cognitiveWorkspace.saveState());
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
         root.putFloat("LastDamageAmount", this.lastDamageAmount);
@@ -812,9 +970,13 @@ public final class FriendBrain {
         if (root.contains("StructureKnowledge", Tag.TAG_COMPOUND)) {
             this.structureKnowledge.loadState(root.getCompound("StructureKnowledge"));
         }
-        if (root.contains("MinecraftKnowledge", Tag.TAG_COMPOUND)) {
-            this.minecraftKnowledgeBase.reset();
+        if (root.contains("SelfModel", Tag.TAG_COMPOUND)) {
+            this.selfModel.loadState(root.getCompound("SelfModel"));
         }
+        if (root.contains("CognitiveWorkspace", Tag.TAG_COMPOUND)) {
+            this.cognitiveWorkspace.loadState(root.getCompound("CognitiveWorkspace"));
+        }
+        this.minecraftKnowledgeBase.reset();
 
         this.currentGoal = null;
         this.currentPlan = null;
