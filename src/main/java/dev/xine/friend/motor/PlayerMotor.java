@@ -51,6 +51,14 @@ public final class PlayerMotor {
     }
 
     public void setMovementTarget(float yaw, boolean urgent) {
+        this.setBodyYawTarget(yaw, urgent);
+    }
+
+    public void setBodyYawTarget(float yaw) {
+        this.setBodyYawTarget(yaw, false);
+    }
+
+    public void setBodyYawTarget(float yaw, boolean urgent) {
         this.movementTargetYaw = AngularMotionController.wrapDegrees(yaw);
         this.pendingMovementTarget = true;
         this.urgentMovementTarget = urgent;
