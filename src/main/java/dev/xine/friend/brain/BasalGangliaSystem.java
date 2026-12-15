@@ -90,8 +90,8 @@ public final class BasalGangliaSystem {
                             + this.pendingState[feature]
             );
             this.critic[feature] = boundedWeight(
-                    this.critic[feature] + CRITIC_RATE * (float) temporalDifference
-                            * this.criticEligibility[feature]
+                    (float) (this.critic[feature] + CRITIC_RATE * temporalDifference
+                            * this.criticEligibility[feature])
             );
         }
 
@@ -104,9 +104,9 @@ public final class BasalGangliaSystem {
                                 + advantage * this.pendingState[feature]
                 );
                 this.actor[action][feature] = boundedWeight(
-                        this.actor[action][feature]
-                                + ACTOR_RATE * (float) temporalDifference
-                                * this.actorEligibility[action][feature]
+                        (float) (this.actor[action][feature]
+                                + ACTOR_RATE * temporalDifference
+                                * this.actorEligibility[action][feature])
                 );
             }
         }
@@ -177,9 +177,9 @@ public final class BasalGangliaSystem {
             NeuromodulatorSystem.NeuromodulatorState neuromodulators
     ) {
         float[] state = new float[STATE_SIZE];
-        state[0] = clamp(self.health() / 20.0D, 0.0D, 1.0D);
-        state[1] = clamp(self.food() / 20.0D, 0.0D, 1.0D);
-        state[2] = clamp(self.armor() / 20.0D, 0.0D, 1.0D);
+        state[0] = (float) clamp(self.health() / 20.0D, 0.0D, 1.0D);
+        state[1] = (float) clamp(self.food() / 20.0D, 0.0D, 1.0D);
+        state[2] = (float) clamp(self.armor() / 20.0D, 0.0D, 1.0D);
         state[3] = frame.self().onGround() ? 1.0F : 0.0F;
         state[4] = frame.self().inWater() ? 1.0F : 0.0F;
         state[5] = (float) clamp(self.horizontalSpeed() / 0.35D, 0.0D, 1.0D);
