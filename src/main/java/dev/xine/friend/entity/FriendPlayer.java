@@ -8,7 +8,6 @@ import dev.xine.friend.lifecycle.FriendConnection;
 import dev.xine.friend.lifecycle.AgentWorldData;
 import dev.xine.friend.motor.InputFrame;
 import dev.xine.friend.motor.PlayerMotor;
-import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -95,19 +94,6 @@ public final class FriendPlayer extends ServerPlayer {
 
     public FriendBrain getFriendBrain() {
         return this.brain;
-    }
-
-    public void learnFromHuman(MinecraftPerception.CaptureResult perception, HumanActionPacket sample, ServerPlayer demonstrator) {
-        this.learnFromHuman(perception, sample, demonstrator, List.of());
-    }
-
-    public void learnFromHuman(
-            MinecraftPerception.CaptureResult perception,
-            HumanActionPacket sample,
-            ServerPlayer demonstrator,
-            List<String> events
-    ) {
-        this.brain.learnFromHuman(perception, demonstrator, sample, events);
     }
 
     public void applySurvivalPhysicsDefaults() {
