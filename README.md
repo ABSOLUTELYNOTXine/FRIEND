@@ -6,6 +6,14 @@ The goal is not to make another mob that stares at the nearest player. FRIEND sh
 
 ## Current implementation
 
+- The brain is organized into interacting embodied, memory, attention, motivation, working-space, executive, learning and motor systems. See [Brain architecture](docs/BRAIN_ARCHITECTURE.md).
+- A persistent self-model tracks health, hunger, injury, fall risk, movement capacity and inventory capability.
+- A global cognitive workspace lets salient threats, needs, novelty, obstacles, memories, intentions and prediction errors compete for a bounded broadcast.
+- An online actor-critic learns from the agent's own action/outcome transitions, while a cerebellar forward model learns the predicted physical consequences of issued motor commands.
+- Neuromodulator-like signals track reward prediction error, surprise/arousal, uncertainty/attention and patience-related state.
+- A runtime Minecraft 1.20.1 knowledge index reads item, block, entity, biome and structure registries plus bidirectional recipe/ingredient relations from the currently loaded datapacks.
+- Known chest locations and structure discoveries are stored as bounded persistent world knowledge.
+- Autonomous chunk loading is limited to a 3×3 area around the agent (at most nine forced chunks), updated as the agent moves.
 - The body is a `ServerPlayer` registered through the server player list, rather than a summonable custom mob.
 - A dedicated embedded serverbound connection is created for the fake player. The mod explicitly ticks its packet listener on the server tick because the embedded channel is not in the regular server socket connection list.
 - Outgoing packets to the fake client are discarded after successful send callbacks, avoiding an unconsumed outbound packet queue.
@@ -52,6 +60,7 @@ GitHub Actions uses Windows Server 2022, Temurin 17, and Gradle 8.1.1.
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Brain-inspired cognitive architecture](docs/BRAIN_ARCHITECTURE.md)
 - [Cognitive system](docs/COGNITIVE_SYSTEM.md)
 - [Neural policy](docs/NEURAL_POLICY.md)
 - [Human motor](docs/HUMAN_MOTOR.md)
