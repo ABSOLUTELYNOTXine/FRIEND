@@ -101,6 +101,7 @@ public final class FriendBrain {
             this.structureKnowledge.tick(actor, serverLevel, frame.gameTick());
             this.minecraftKnowledgeBase.tick(serverLevel, frame.gameTick());
         }
+        this.worldSkillMemory.attachMinecraftKnowledge(this.minecraftKnowledgeBase);
         this.relationships.update(frame);
         NeuromodulatorSystem.NeuromodulatorState previousNeuromodulators = this.neuromodulators.snapshot();
         MotivationState motivation = this.motivations.update(
