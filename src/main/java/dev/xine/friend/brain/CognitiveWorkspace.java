@@ -238,7 +238,8 @@ public final class CognitiveWorkspace {
         MEMORY_RECALL,
         PREDICTION_ERROR,
         ACTIVE_INTENTION,
-        SELF_STATE
+        SELF_STATE,
+        SEMANTIC_KNOWLEDGE
     }
 
     public record Content(
