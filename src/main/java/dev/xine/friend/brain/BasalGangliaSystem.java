@@ -137,7 +137,7 @@ public final class BasalGangliaSystem {
             boolean survivalTaskActive
     ) {
         if (frame == null || self == null || motivation == null || workspace == null) return;
-        int action = actionFor(goal, command, survivalTaskActive);
+        int action = actionIndexFor(goal, command, survivalTaskActive);
         float[] state = this.encodeState(frame, self, motivation, workspace, neuromodulators);
         this.pendingState = state;
         this.pendingAction = action;
@@ -153,20 +153,30 @@ public final class BasalGangliaSystem {
     }
 
     public Goal selectGoal(Goal candidate, Goal current, float[] state) {
+        return this.selectGoal(candidate, current, state, null);
+    }
+
+    public Goal selectGoal(Goal candidate, Goal current, float[] state, double[] episodicBias) {
         if (candidate == null || candidate.type() == GoalType.ESCAPE || current == null
                 || current.type() == GoalType.ESCAPE || candidate.key().equals(current.key())
                 || candidate.priority() >= current.priority() + 35) {
             return candidate;
         }
 
-        int candidateAction = actionFor(candidate, null, false);
-        int currentAction = actionFor(current, null, false);
-        double candidateScore = this.actionScore(candidateAction, state);
-        double currentScore = this.actionScore(currentAction, state);
+        int candidateAction = actionIndexFor(candidate, null, false);
+        int currentAction = actionIndexFor(current, null, false);
+        double candidateScore = this.actionScore(candidateAction, state)
+                + episodicBias(episodicBias, candidateAction) * 0.18D;
+        double currentScore = this.actionScore(currentAction, state)
+                + episodicBias(episodicBias, currentAction) * 0.18D;
         if (currentScore > candidateScore + 0.16D) {
             return current;
         }
         return candidate;
+    }
+
+    private static double episodicBias(double[] bias, int action) {
+        return bias == null || action < 0 || action >= bias.length ? 0.0D : bias[action];
     }
 
     public float[] encodeState(
@@ -389,7 +399,7 @@ public final class BasalGangliaSystem {
         return value;
     }
 
-    private static int actionFor(Goal goal, MotorCommand command, boolean survivalTaskActive) {
+    public static int actionIndexFor(Goal goal, MotorCommand command, boolean survivalTaskActive) {
         if (command != null && command.description().toLowerCase(java.util.Locale.ROOT).contains("crafted")) {
             return 2;
         }
@@ -408,6 +418,10 @@ public final class BasalGangliaSystem {
             case OBSERVE -> 5;
             case IDLE -> 6;
         };
+    }
+
+    public static String actionName(int action) {
+        return action < 0 || action >= ACTION_NAMES.length ? "UNKNOWN" : ACTION_NAMES[action];
     }
 
     private void clearEligibility() {
