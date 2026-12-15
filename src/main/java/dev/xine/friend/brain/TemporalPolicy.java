@@ -314,7 +314,15 @@ public final class TemporalPolicy {
                 + ",\"transitionSamples\":" + this.transitionSamples
                 + ",\"actionLoss\":" + this.lastActionLoss
                 + ",\"predictionLoss\":" + this.lastPredictionLoss
-                + "}";
+                + ",\"latestAction\":{\"forward\":" + this.latestActionOutput[0]
+                + ",\"strafe\":" + this.latestActionOutput[1]
+                + ",\"sneak\":" + this.latestActionOutput[3]
+                + ",\"sprint\":" + this.latestActionOutput[4]
+                + ",\"attack\":" + this.latestActionOutput[5]
+                + ",\"use\":" + this.latestActionOutput[6]
+                + ",\"yawDelta\":" + this.latestActionOutput[11]
+                + ",\"pitchDelta\":" + this.latestActionOutput[12]
+                + "}}";
     }
 
     private void initialize(long seed) {

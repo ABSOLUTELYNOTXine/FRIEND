@@ -626,7 +626,7 @@ public final class FriendPlayer extends ServerPlayer {
 
         if (!Objects.equals(signature, this.lastDecisionSignature)) {
             LOGGER.info(
-                    "[FRIEND_DECISION] name={} tick={} goal={} focus={} waitingForReaction={} reason={} moveTarget={} moveYaw={} inputForward={} inputStrafe={} jump={} sprint={}",
+                    "[FRIEND_DECISION] name={} tick={} goal={} focus={} waitingForReaction={} reason={} moveTarget={} moveYaw={} inputForward={} inputStrafe={} jump={} sneak={} sprint={} attack={} use={} yaw={} pitch={}",
                     this.getGameProfile().getName(),
                     serverTick,
                     goal,
@@ -638,7 +638,12 @@ public final class FriendPlayer extends ServerPlayer {
                     this.lastInput.forward(),
                     this.lastInput.strafe(),
                     this.lastInput.jump(),
-                    this.lastInput.sprint()
+                    this.lastInput.sneak(),
+                    this.lastInput.sprint(),
+                    this.lastInput.attack(),
+                    this.lastInput.use(),
+                    round(this.getYHeadRot()),
+                    round(this.getXRot())
             );
             this.lastDecisionSignature = signature;
         }
@@ -657,7 +662,7 @@ public final class FriendPlayer extends ServerPlayer {
                 : this.friendConnection.getPacketListener().getClass().getSimpleName();
 
         LOGGER.info(
-                "[FRIEND_TRACE] name={} tick={} pos=({},{},{}) velocity=({},{},{}) moved100={} goal={} action={} input=({},{}) jump={} sprintInput={} sprinting={} grounded={} fallDistance={} noGravity={} noPhysics={} hCollision={} vCollision={} health={} hurtTime={} pickable={} spectator={} connectionOpen={} listener={}",
+                "[FRIEND_TRACE] name={} tick={} pos=({},{},{}) velocity=({},{},{}) moved100={} goal={} action={} input=({},{}) jump={} sneakInput={} sprintInput={} attack={} use={} headYaw={} pitch={} sprinting={} grounded={} fallDistance={} noGravity={} noPhysics={} hCollision={} vCollision={} health={} hurtTime={} pickable={} spectator={} connectionOpen={} listener={}",
                 this.getGameProfile().getName(),
                 serverTick,
                 round(position.x),
@@ -672,7 +677,12 @@ public final class FriendPlayer extends ServerPlayer {
                 round(this.lastInput.forward()),
                 round(this.lastInput.strafe()),
                 this.lastInput.jump(),
+                this.lastInput.sneak(),
                 this.lastInput.sprint(),
+                this.lastInput.attack(),
+                this.lastInput.use(),
+                round(this.getYHeadRot()),
+                round(this.getXRot()),
                 this.isSprinting(),
                 this.onGround(),
                 round(this.fallDistance),
