@@ -257,9 +257,13 @@ public final class HumanBehaviorModel {
         if (hasMovementTarget) {
             forward = clamp(command.forward() * (1.0F - blend) + prediction[0] * blend, -1.0F, 1.0F);
             if (command.forward() > 0.0F) {
-                forward = Math.max(0.15F, forward);
+                forward = Math.max(0.0F, forward);
+            } else if (command.forward() < 0.0F) {
+                forward = Math.min(0.0F, forward);
+            } else {
+                forward = 0.0F;
             }
-            strafe = clamp(command.strafe() * (1.0F - blend) + prediction[1] * blend, -0.30F, 0.30F);
+            strafe = command.strafe();
             jump = jump || (frame.self().onGround() && prediction[2] > 0.35F);
             sneak = sneak || prediction[3] > 0.45F;
             sprint = sprint || (forward > 0.15F && prediction[4] > 0.35F);

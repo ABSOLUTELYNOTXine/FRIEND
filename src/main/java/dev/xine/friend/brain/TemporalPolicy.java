@@ -151,17 +151,19 @@ public final class TemporalPolicy {
         float blend = MAX_POLICY_BLEND * confidence;
 
         float predictedForward = clamp(this.latestActionOutput[0], -1.0F, 1.0F);
-        float predictedStrafe = clamp(this.latestActionOutput[1], -1.0F, 1.0F);
-        float movementBlend = command.hasMovementTarget() ? Math.min(blend, 0.18F) : 0.0F;
+        float movementBlend = command.hasMovementTarget()
+                && Math.abs(command.forward()) > 0.01F
+                ? Math.min(blend, 0.18F)
+                : 0.0F;
         float forward = mix(command.forward(), predictedForward, movementBlend);
-        if (command.hasMovementTarget() && command.forward() > 0.0F) {
-            forward = Math.max(0.35F, forward);
+        if (command.forward() > 0.0F) {
+            forward = Math.max(0.0F, forward);
+        } else if (command.forward() < 0.0F) {
+            forward = Math.min(0.0F, forward);
+        } else {
+            forward = 0.0F;
         }
-        float strafe = clamp(
-                mix(command.strafe(), predictedStrafe, movementBlend),
-                -0.22F,
-                0.22F
-        );
+        float strafe = command.strafe();
 
         boolean jump = command.jump()
                 || (command.hasMovementTarget() && confidence > 0.10F
