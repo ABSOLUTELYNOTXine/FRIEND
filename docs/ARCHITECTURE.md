@@ -1,29 +1,59 @@
-# MOTUS architecture
+# FRIEND runtime architecture
 
-MOTUS is a server-side Minecraft player agent. Its body remains a real ServerPlayer, so movement, collisions, block breaking, item use, and interactions are validated by ordinary Minecraft server mechanics.
+FRIEND is a server-side Minecraft agent. Its body remains a real ServerPlayer, so movement, collisions, block breaking, item use and interactions are resolved by ordinary Minecraft server mechanics.
 
-## Perception and experience stream
+## Perception
 
-The human demonstration recorder samples input every client tick (20 Hz). It records forward/strafe input, jump, sneak, sprint, attack/use, yaw and pitch deltas, hotbar transitions, a snapshot of the 41 player inventory slots, durability, cursor stack, menu type and slot count, UI click button and coordinates, and a key mask for drop, offhand swap, inventory, chat, pick-block, player list, and perspective.
+The brain updates on the server tick. Its current sensory frame includes:
 
-Server-side observation adds nearby visible entities, self state, health, hunger, armour, velocity, dimension, biome, day time and weather. Visible dropped-item entities retain their concrete item ID and stack count, allowing the skill executor to distinguish useful resources from unrelated drops. Block perception casts a 9-by-7 grid of 63 view rays from the demonstrator's exact client camera yaw and pitch. Every ray records a hit or a measured miss, angular offset, range, hit face, block identity, hardness, tool requirement, collision/fluid state and block light. This is a structured view sample, not a pixel-perfect screenshot or an omniscient world scan.
+- position, view and body orientation, velocity, health, hunger, armor, ground/water state and dimension;
+- nearby visible entities and visible dropped-item identities/counts;
+- time, weather and biome context;
+- a bounded 9-by-7 set of 63 directional block/fluid rays, including hits and measured misses;
+- the agent's actual inventory and held item.
 
-World events are timestamped and attached to consecutive observation/action records: block placement and breaking, block clicks, crafting, smelting, item pickup/use, entity interaction, combat hits and kills, container open/close, and dimension changes. Placement records retain block ID, item ID and exact coordinates. The archive is JSONL format version 3 and preserves the next observation/action as the transition target.
+This is a limited local observation, not a screenshot, full voxel map or omniscient world scan. The perception frame is taken from the agent's own state. No human player's camera, movement or inventory is recorded.
 
-## Temporal policy
+## Starting semantic knowledge
 
-TemporalPolicy is the learned motor and action policy. It uses a 64-unit fast recurrent state and a 32-unit leaky slow state. Its 1,482 input features encode self position and velocity, camera/body orientation, environment context, all 41 player inventory slots, nearby entities, 63 directional block-ray observations, menu state, and recent interaction-event categories.
+MinecraftKnowledgeBase refreshes from the active runtime registries and RecipeManager. It indexes registered items, blocks, entity types, biomes, structures and crafting/cooking recipes, including content added by loaded mods and datapacks. Recipe facts retain ingredient alternatives and shaped dimensions. The dependency planner can work backwards from a desired output to raw materials, while using current inventory as already available resources.
 
-A 30-channel action head predicts movement, camera deltas, attack/use, hotbar selection, UI/key actions, and other recorded controls. The learned camera deltas are applied as a confidence-scaled gaze bias during movement without an explicit entity target, or during pauses; per-tick changes are capped to keep head motion smooth, while precise target tracking remains with the planner. The action-conditioned dynamics head receives the recurrent representation concatenated with the demonstrated or selected action and predicts the next observation vector. The recurrent reservoir is fixed during online learning; action and dynamics readouts use recursive least squares with a forgetting factor. This avoids changing recurrent matrices with an approximate gradient that is not backpropagation through time, and avoids cloning the full input/state vectors every tick. The model learns from human demonstrations and also updates its next-state predictor from its own consecutive observations.
+MinecraftCompletionPlanner gives the agent a small starting set of capability goals. It considers tools, workstation, furnace, food, lighting, defense, armor and progression items. These are priorities, not a hard-coded sequence: current inventory, available recipes, nearby resources and survival needs affect the objective.
 
-The recurrent matrices, readout weights, covariance matrices, counters, and hidden states are persisted with the agent's saved brain. Legacy imitation weights remain loadable as a compatibility fallback. A temporal policy is used when it has enough valid gameplay demonstrations and consecutive transitions.
+## Cognitive cycle
 
-## Decision and execution
+1. Capture the agent's current body state and bounded local observations.
+2. Update SelfModel, local/world memory and known Minecraft facts.
+3. Publish salient needs, threats, obstacles, novelty, memories and intentions into CognitiveWorkspace.
+4. Compete active contents for a bounded attention broadcast.
+5. Update motivation and neuromodulator-like state.
+6. Generate candidate goals and allow BasalGangliaSystem to bias goal selection using its learned action values.
+7. Plan a short action and emit a MotorCommand.
+8. Apply reaction timing, PlayerMotor smoothing and vanilla ServerPlayer physics.
+9. Compare the next observation with the forward prediction and task outcome.
+10. Update self-learning systems and persist their internal state.
 
-The symbolic planner still provides candidate goals, attention, memory, emergency handling and validation. SurvivalTaskController is an active grounded skill executor: it uses demonstrated drop/tool/recipe links and observed construction layouts for useful pickup, mining, crafting, station placement and building. It only takes control when a concrete task is available and yields to emergency escape. Learned attack/use actions are context-gated, and an active survival task retains authority over its required hotbar tool. Learned motor commands are applied through PlayerMotor; attacks and item/block interactions use vanilla player/game-mode methods and normal reach, collision and item rules.
+## Autonomous learning
 
-The older fixed-weight NeuralPolicy still contributes goal/motivation bias. SurvivalTaskController is the grounded skill executor: it composes demonstrated resource/drop links, learned tool preferences, recipe knowledge, and observed construction layouts into validated mining, crafting, station-placement, and building tasks. The learned policy may provide motor preferences, but it cannot issue ungrounded mining or item-use commands. MOTUS is therefore a hybrid cognitive system, not a language model or a claim of machine consciousness. The learned temporal policy is a predictive action model whose behaviour must be evaluated in actual gameplay.
+There is no active human demonstration or imitation-learning path. No client input recorder, training packet, demonstration event archive, temporal imitation policy or external human-policy weights are loaded.
 
-## Observability and validation
+Two main learning loops operate from the agent's own experience:
 
-Diagnostics include perception, cognition, legacy neural traces and temporal-policy sample counts/losses. CI verifies Java compilation and unit tests on Windows; it does not prove human-like behaviour. Real acceptance still requires tests in unseen worlds, held-out movement sequences, survival tasks and social interactions.
+- **CerebellarForwardModel:** receives the state and motor output after PlayerMotor has smoothed camera/body orientation and forward/strafe inputs. It predicts position change, velocity change, health, food and inventory-capability change. On the next observation it measures prediction error and updates its readout with recursive least squares.
+- **BasalGangliaSystem:** learns action values for broad goal categories from the agent's own reward/outcome transitions. Rewards include survival changes, hunger, inventory capability, progress toward a target, novelty, movement cost and failed plans. Eligibility traces carry credit across decisions.
+
+EpisodicMemory groups consecutive behaviour into episodes and allows later retrieval of similar successes/failures. CognitiveWorkspace exposes prediction errors to attention and decision-making.
+
+## Human timing and motor priors
+
+ReactionDelayModel begins with bounded timing distributions for visual acquisition, movement correction, complex decisions and urgent orientation. It samples the delay once when an event is accepted and adjusts it for attention and cognitive load. PlayerMotor independently controls camera yaw/pitch, body yaw and smoothed movement inputs. These are engineering priors that make the agent non-instantaneous from its first tick; they are not values learned from the owner.
+
+## Survival execution
+
+SurvivalTaskController can select useful pickups, identify current material needs from recipe dependencies, validate block drops with vanilla loot rules and available tools, mine reachable targets, craft from registered recipes and place required workstations. The body uses actual inventory state and normal server interaction checks.
+
+Some capabilities remain incomplete. The current construction path no longer copies a human player's base. Full autonomous shelter design, complex pathfinding, safe planned mining routes, real menu-driven container logistics, complete combat and Nether/End progression still need dedicated work.
+
+## Persistence and validation
+
+The agent saves its cognitive state, memories, current survival state and learned models through NBT. A successful Java build only verifies compilation and automated tests. Real acceptance requires repeated in-game tests in unfamiliar worlds, including survival progression and long-duration autonomy.
