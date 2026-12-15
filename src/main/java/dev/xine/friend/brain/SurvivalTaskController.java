@@ -990,7 +990,7 @@ if (skills.wasRecentlyPlacedAt(pos.asLong())) continue;
             BlockState state = block.defaultBlockState();
             if (!state.isSolidRender(level, target)) continue;
             String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
-            if (WorldSkillMemory.isResourceBlockId(blockId)
+            if (isResourceBlockId(blockId)
                     || blockId.contains("chest")
                     || blockId.equals("minecraft:crafting_table")
                     || blockId.equals("minecraft:furnace")) {
@@ -1003,6 +1003,11 @@ if (skills.wasRecentlyPlacedAt(pos.asLong())) continue;
             }
         }
         return bestSlot;
+    }
+
+    private static boolean isResourceBlockId(String blockId) {
+        return blockId != null
+                && (blockId.endsWith("_ore") || blockId.equals("minecraft:ancient_debris"));
     }
 
     private void resetClimb() {
