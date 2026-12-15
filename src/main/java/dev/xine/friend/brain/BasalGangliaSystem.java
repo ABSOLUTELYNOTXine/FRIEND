@@ -31,6 +31,7 @@ public final class BasalGangliaSystem {
     private float pendingValue;
     private float pendingHealth;
     private int pendingFood;
+    private double pendingInventoryProgress;
     private WorldVector pendingPosition;
     private WorldVector pendingTarget;
     private long pendingTick = Long.MIN_VALUE;
@@ -56,6 +57,7 @@ public final class BasalGangliaSystem {
 
         double healthChange = (self.health() - this.pendingHealth) * 0.115D;
         double foodChange = (self.food() - this.pendingFood) * 0.025D;
+        double inventoryAdvancement = (self.inventoryProgress() - this.pendingInventoryProgress) * 1.1D;
         double routeProgress = 0.0D;
         if (this.pendingTarget != null && this.pendingPosition != null) {
             double oldDistance = this.pendingPosition.distanceTo(this.pendingTarget);
@@ -68,7 +70,7 @@ public final class BasalGangliaSystem {
         double movementCost = this.pendingAction == 6 ? 0.0D : 0.002D;
         double failureCost = planFailed ? 0.22D : 0.0D;
         double reward = clamp(
-                healthChange + foodChange + routeProgress + noveltyReward
+                healthChange + foodChange + inventoryAdvancement + routeProgress + noveltyReward
                         - bodilyCost - movementCost - failureCost,
                 -1.0D,
                 1.0D
@@ -142,6 +144,7 @@ public final class BasalGangliaSystem {
         this.pendingValue = (float) this.value(state);
         this.pendingHealth = self.health();
         this.pendingFood = self.food();
+        this.pendingInventoryProgress = self.inventoryProgress();
         this.pendingPosition = frame.self().position();
         this.pendingTarget = goal == null ? null : goal.targetPosition();
         this.pendingTick = frame.gameTick();
@@ -271,6 +274,7 @@ public final class BasalGangliaSystem {
             tag.putFloat("PendingValue", this.pendingValue);
             tag.putFloat("PendingHealth", this.pendingHealth);
             tag.putInt("PendingFood", this.pendingFood);
+            tag.putDouble("PendingInventoryProgress", this.pendingInventoryProgress);
             tag.putLong("PendingTick", this.pendingTick);
             if (this.pendingPosition != null) {
                 tag.putBoolean("HasPendingPosition", true);
@@ -312,6 +316,7 @@ public final class BasalGangliaSystem {
                 this.pendingValue = finite(tag.getFloat("PendingValue"));
                 this.pendingHealth = finite(tag.getFloat("PendingHealth"));
                 this.pendingFood = Math.max(0, Math.min(20, tag.getInt("PendingFood")));
+                this.pendingInventoryProgress = clamp(tag.getDouble("PendingInventoryProgress"), 0.0D, 1.0D);
                 this.pendingTick = tag.getLong("PendingTick");
                 this.pendingPosition = tag.getBoolean("HasPendingPosition")
                         ? new WorldVector(tag.getDouble("PendingX"), tag.getDouble("PendingY"), tag.getDouble("PendingZ"))
