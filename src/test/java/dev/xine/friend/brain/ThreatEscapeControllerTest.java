@@ -29,6 +29,24 @@ class ThreatEscapeControllerTest {
     }
 
     @Test
+    void escapeCommandFacesTheSelectedEscapeDirection() {
+        ThreatEscapeController controller = new ThreatEscapeController();
+        EntityObservation hostile = new EntityObservation(
+                UUID.randomUUID(), "minecraft:zombie", "Zombie", EntityKind.HOSTILE,
+                new WorldVector(0.0D, 0.0D, 5.0D), WorldVector.ZERO,
+                5.0D, false, false, false, 10L
+        );
+        PerceptionFrame frame = frame(10L, List.of(hostile), List.of());
+        ThreatEscapeController.Decision decision = controller.update(frame, null).orElseThrow();
+
+        MotorCommand command = controller.toCommand(frame, decision);
+
+        assertTrue(command.hasLookTarget());
+        assertEquals(decision.heading(), command.lookYaw(), 0.001F);
+        assertEquals(0.0F, command.lookPitch(), 0.001F);
+    }
+
+    @Test
     void escapePersistsBrieflyAfterThreatLeavesPerception() {
         ThreatEscapeController controller = new ThreatEscapeController();
         EntityObservation hostile = new EntityObservation(
