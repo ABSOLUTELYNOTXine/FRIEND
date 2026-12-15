@@ -1002,50 +1002,17 @@ record PlanExecution(MotorCommand command, boolean completed, boolean failed) {
 }
 
 final class PlanExecutor {
+    private final ObstacleAvoidanceController obstacleAvoidance = new ObstacleAvoidanceController();
+    private Plan activePlan;
+
     static float steerAroundVisibleObstacles(
             SelfState self,
             List<BlockObservation> blocks,
             float desiredYaw
     ) {
-        double yawRadians = Math.toRadians(desiredYaw);
-        double forwardX = -Math.sin(yawRadians);
-        double forwardZ = Math.cos(yawRadians);
-        double rightX = Math.cos(yawRadians);
-        double rightZ = Math.sin(yawRadians);
-        double frontPressure = 0.0D;
-        double leftPressure = 0.0D;
-        double rightPressure = 0.0D;
-
-        for (BlockObservation block : blocks) {
-            BlockPos position = BlockPos.of(block.packedPosition());
-            double dx = position.getX() + 0.5D - self.position().x();
-            double dz = position.getZ() + 0.5D - self.position().z();
-            double forward = dx * forwardX + dz * forwardZ;
-            double side = dx * rightX + dz * rightZ;
-            if (forward <= 0.15D || forward >= 3.8D) continue;
-
-            double proximity = Math.max(0.0D, 1.0D - forward / 3.8D);
-            if (Math.abs(side) < 1.15D) {
-                frontPressure = Math.max(frontPressure, proximity);
-            }
-            if (side < -0.25D && Math.abs(side) < 1.8D) {
-                leftPressure = Math.max(leftPressure, proximity);
-            }
-            if (side > 0.25D && Math.abs(side) < 1.8D) {
-                rightPressure = Math.max(rightPressure, proximity);
-            }
-        }
-
-        if (frontPressure < 0.22D) {
-            return wrapDegrees(desiredYaw);
-        }
-        if (leftPressure < rightPressure) {
-            return wrapDegrees(desiredYaw + 52.0F);
-        }
-        if (rightPressure < leftPressure) {
-            return wrapDegrees(desiredYaw - 52.0F);
-        }
-        return wrapDegrees(desiredYaw + 52.0F);
+        return new ObstacleAvoidanceController().steer(
+                self, blocks, desiredYaw, self.position()
+        );
     }
 
     static float steerAroundVisibleObstaclesForTest(
@@ -1057,7 +1024,13 @@ final class PlanExecutor {
     }
 
     PlanExecution execute(Plan plan, PerceptionFrame frame, Optional<EntityObservation> focus) {
+        if (plan != this.activePlan) {
+            this.activePlan = plan;
+            this.obstacleAvoidance.reset();
+        }
         if (plan == null || plan.isFinished()) {
+            this.activePlan = null;
+            this.obstacleAvoidance.reset();
             return new PlanExecution(MotorCommand.idle("No active plan"), true, false);
         }
 
@@ -1070,6 +1043,7 @@ final class PlanExecutor {
             return this.executeMovement(plan, step, frame);
         }
 
+        this.obstacleAvoidance.reset();
         if (step.type() == PlanStepType.LOOK_AT_ENTITY) {
             Optional<EntityObservation> target = this.findVisible(frame, step.targetEntityId());
             if (target.isEmpty()) {
@@ -1116,7 +1090,9 @@ final class PlanExecutor {
         }
 
         float targetYaw = (float) Math.toDegrees(Math.atan2(-difference.x(), difference.z()));
-        float desiredYaw = steerAroundVisibleObstacles(frame.self(), frame.blocks(), targetYaw);
+        float desiredYaw = this.obstacleAvoidance.steer(
+                frame.self(), frame.blocks(), targetYaw, targetPosition
+        );
         float yawError = wrapDegrees(desiredYaw - frame.self().yaw());
         boolean steeringAroundObstacle = Math.abs(wrapDegrees(desiredYaw - targetYaw)) > 5.0F;
         double verticalDifference = targetPosition.y() + 0.8D - frame.self().position().y() - 1.0D;
