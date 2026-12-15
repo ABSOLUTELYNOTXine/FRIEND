@@ -73,7 +73,6 @@ public final class FriendPlayer extends ServerPlayer {
         super(server, level, profile);
         this.agentId = profile.getId();
         this.brain = new FriendBrain(this.agentId.getMostSignificantBits());
-        this.loadExternalBehaviorPolicy();
         this.applySurvivalPhysicsDefaults();
         this.refreshDimensions();
     }
@@ -135,11 +134,6 @@ public final class FriendPlayer extends ServerPlayer {
     }
 
     public void applyDeferredMovement(long serverTick) {
-        if (this.isDemonstrationFrozen()) {
-            this.lastDeferredMovementTick = serverTick;
-            this.holdForDemonstration();
-            return;
-        }
         if (this.isRemoved() || !this.isAlive() || this.isPassenger() || this.respawnScheduled
                 || this.lastDeferredMovementTick == serverTick) {
             return;
@@ -342,7 +336,6 @@ public final class FriendPlayer extends ServerPlayer {
         this.getInventory().selected = Math.max(0, Math.min(8, snapshot.getInt("SelectedSlot")));
         this.getInventory().setChanged();
         this.setHealth(this.getMaxHealth());
-        this.loadExternalBehaviorPolicy();
     }
 
     @Override
@@ -352,13 +345,6 @@ public final class FriendPlayer extends ServerPlayer {
             this.zza = 0.0F;
             this.xxa = 0.0F;
             super.aiStep();
-            return;
-        }
-
-        if (!this.level().isClientSide && this.isDemonstrationFrozen()) {
-            this.holdForDemonstration();
-            super.aiStep();
-            this.setYBodyRot(this.getYRot());
             return;
         }
 
@@ -395,6 +381,7 @@ public final class FriendPlayer extends ServerPlayer {
                     1.0F / 20.0F
             );
 
+            this.brain.recordExecutedMotor(output, input, this);
             this.pendingForwardInput = output.forwardInput();
             this.pendingStrafeInput = output.strafeInput();
             this.zza = this.pendingForwardInput;
@@ -440,23 +427,6 @@ public final class FriendPlayer extends ServerPlayer {
         if (!this.level().isClientSide) {
             this.setYBodyRot(this.getYRot());
         }
-    }
-
-    private boolean isDemonstrationFrozen() {
-        MinecraftServer server = this.getServer();
-        return server != null && AgentWorldData.get(server).isDemonstrationActive(server);
-    }
-
-    private void holdForDemonstration() {
-        this.pendingForwardInput = 0.0F;
-        this.pendingStrafeInput = 0.0F;
-        this.zza = 0.0F;
-        this.xxa = 0.0F;
-        this.lastInput = InputFrame.IDLE;
-        this.setSprinting(false);
-        this.setShiftKeyDown(false);
-        Vec3 velocity = this.getDeltaMovement();
-        this.setDeltaMovement(0.0D, this.onGround() ? 0.0D : velocity.y, 0.0D);
     }
 
     private void applyLearnedActions(InputFrame input, ServerLevel level) {
@@ -686,26 +656,4 @@ public final class FriendPlayer extends ServerPlayer {
         this.loadExternalBehaviorPolicy();
     }
 
-    private void loadExternalBehaviorPolicy() {
-        Path file = FMLPaths.CONFIGDIR.get().resolve("friend").resolve("human-policy.bin");
-        if (!Files.isRegularFile(file)) return;
-        try {
-            byte[] bytes = Files.readAllBytes(file);
-            if (this.brain.externalPolicyLoaded()
-                    && this.brain.externalPolicyHash() == java.util.Arrays.hashCode(bytes)) {
-                return;
-            }
-            boolean loaded = this.brain.loadExternalBehaviorWeights(bytes);
-            if (loaded) {
-                LOGGER.info("[FRIEND_POLICY] source={} result=external_weights_loaded",
-                        file.toAbsolutePath());
-            } else {
-                LOGGER.warn("[FRIEND_POLICY] source={} result=invalid_format",
-                        file.toAbsolutePath());
-            }
-        } catch (IOException exception) {
-            LOGGER.warn("[FRIEND_POLICY] source={} result=read_failed message={}",
-                    file.toAbsolutePath(), exception.getMessage());
-        }
-    }
 }
