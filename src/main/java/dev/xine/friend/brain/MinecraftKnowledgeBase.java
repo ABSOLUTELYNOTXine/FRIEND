@@ -236,6 +236,228 @@ public final class MinecraftKnowledgeBase {
         return this.recipesByIngredient.getOrDefault(ingredientItemId, List.of());
     }
 
+    public DependencyPlan planDependencies(
+            String targetItemId,
+            int targetCount,
+            Map<String, Integer> inventory,
+            int maximumDepth
+    ) {
+        if (targetItemId == null || targetItemId.isBlank() || targetCount <= 0) {
+            return DependencyPlan.empty(targetItemId);
+        }
+
+        PlanState state = new PlanState();
+        if (inventory != null) {
+            inventory.forEach((item, count) -> {
+                if (item != null && !item.isBlank() && count != null && count > 0) {
+                    state.inventory.put(item, count);
+                }
+            });
+        }
+
+        boolean resolved = resolveDependency(
+                targetItemId,
+                targetCount,
+                Math.max(1, Math.min(12, maximumDepth)),
+                0,
+                new java.util.HashSet<>(),
+                state
+        );
+
+        return new DependencyPlan(
+                targetItemId,
+                targetCount,
+                Map.copyOf(state.rawRequirements),
+                List.copyOf(state.recipeSteps),
+                state.rawRequirements.values().stream().mapToInt(Integer::intValue).sum(),
+                resolved
+        );
+    }
+
+    private boolean resolveDependency(
+            String itemId,
+            int requestedCount,
+            int maximumDepth,
+            int depth,
+            java.util.Set<String> activePath,
+            PlanState state
+    ) {
+        if (requestedCount <= 0) return true;
+
+        int available = state.inventory.getOrDefault(itemId, 0);
+        int taken = Math.min(available, requestedCount);
+        if (taken > 0) {
+            this.setInventoryCount(state, itemId, available - taken);
+        }
+        int missing = requestedCount - taken;
+        if (missing <= 0) return true;
+
+        if (depth >= maximumDepth || activePath.contains(itemId)) {
+            this.addRawRequirement(state, itemId, missing);
+            return false;
+        }
+
+        List<RecipeFact> candidates = this.recipesFor(itemId);
+        if (candidates.isEmpty()) {
+            this.addRawRequirement(state, itemId, missing);
+            return false;
+        }
+
+        PlanState bestState = null;
+        double bestCost = Double.POSITIVE_INFINITY;
+        boolean bestResolved = false;
+
+        java.util.Set<String> nextPath = new java.util.HashSet<>(activePath);
+        nextPath.add(itemId);
+
+        for (RecipeFact recipe : candidates) {
+            if (recipe.outputCount() <= 0) continue;
+            int batches = (missing + recipe.outputCount() - 1) / recipe.outputCount();
+            PlanState candidateState = state.copy();
+            boolean allIngredientsResolved = true;
+            boolean recipePossible = true;
+            Map<String, Integer> ingredientUse = new HashMap<>();
+
+            for (IngredientFact ingredient : recipe.ingredients()) {
+                if (ingredient.choices().isEmpty()) continue;
+                for (int batch = 0; batch < batches; batch++) {
+                    AlternativeResolution alternative = this.resolveIngredientAlternative(
+                            ingredient.choices(),
+                            maximumDepth,
+                            depth + 1,
+                            nextPath,
+                            candidateState
+                    );
+                    if (alternative == null) {
+                        recipePossible = false;
+                        break;
+                    }
+                    candidateState = alternative.state();
+                    ingredientUse.merge(alternative.itemId(), 1, Integer::sum);
+                    allIngredientsResolved &= alternative.fullyResolved();
+                }
+                if (!recipePossible) break;
+            }
+
+            if (!recipePossible) continue;
+
+            int craftedCount = batches * recipe.outputCount();
+            candidateState.inventory.merge(itemId, craftedCount - missing, Integer::sum);
+            candidateState.recipeSteps.add(new RecipeStep(
+                    recipe.id(),
+                    recipe.type(),
+                    itemId,
+                    batches,
+                    craftedCount,
+                    Map.copyOf(ingredientUse)
+            ));
+
+            int rawUnits = candidateState.rawRequirements.values().stream()
+                    .mapToInt(Integer::intValue)
+                    .sum();
+            double cost = rawUnits
+                    + candidateState.recipeSteps.size() * 0.08D
+                    + (allIngredientsResolved ? 0.0D : 0.02D);
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestState = candidateState;
+                bestResolved = allIngredientsResolved
+                        && candidateState.rawRequirements.isEmpty();
+            }
+        }
+
+        if (bestState == null) {
+            this.addRawRequirement(state, itemId, missing);
+            return false;
+        }
+
+        state.replaceWith(bestState);
+        return bestResolved;
+    }
+
+    private AlternativeResolution resolveIngredientAlternative(
+            List<String> choices,
+            int maximumDepth,
+            int depth,
+            java.util.Set<String> activePath,
+            PlanState currentState
+    ) {
+        PlanState bestState = null;
+        String bestItem = "";
+        double bestCost = Double.POSITIVE_INFINITY;
+        boolean bestResolved = false;
+
+        for (String choice : choices) {
+            if (choice == null || choice.isBlank()) continue;
+            PlanState trial = currentState.copy();
+            int previousRaw = trial.rawRequirements.values().stream().mapToInt(Integer::intValue).sum();
+            boolean resolved = this.resolveDependency(
+                    choice,
+                    1,
+                    maximumDepth,
+                    depth,
+                    activePath,
+                    trial
+            );
+            int nextRaw = trial.rawRequirements.values().stream().mapToInt(Integer::intValue).sum();
+            int recipeCount = trial.recipeSteps.size() - currentState.recipeSteps.size();
+            double cost = nextRaw - previousRaw + recipeCount * 0.08D;
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestState = trial;
+                bestItem = choice;
+                bestResolved = resolved;
+            }
+        }
+
+        return bestState == null
+                ? null
+                : new AlternativeResolution(bestItem, bestState, bestResolved);
+    }
+
+    private void addRawRequirement(PlanState state, String itemId, int count) {
+        if (count <= 0) return;
+        state.rawRequirements.merge(itemId, count, Integer::sum);
+        state.inventory.merge(itemId, count, Integer::sum);
+    }
+
+    private void setInventoryCount(PlanState state, String itemId, int count) {
+        if (count <= 0) state.inventory.remove(itemId);
+        else state.inventory.put(itemId, count);
+    }
+
+    private record AlternativeResolution(
+            String itemId,
+            PlanState state,
+            boolean fullyResolved
+    ) {
+    }
+
+    private static final class PlanState {
+        private final Map<String, Integer> inventory = new HashMap<>();
+        private final Map<String, Integer> rawRequirements = new HashMap<>();
+        private final List<RecipeStep> recipeSteps = new ArrayList<>();
+
+        private PlanState copy() {
+            PlanState copy = new PlanState();
+            copy.inventory.putAll(this.inventory);
+            copy.rawRequirements.putAll(this.rawRequirements);
+            copy.recipeSteps.addAll(this.recipeSteps);
+            return copy;
+        }
+
+        private void replaceWith(PlanState source) {
+            this.inventory.clear();
+            this.inventory.putAll(source.inventory);
+            this.rawRequirements.clear();
+            this.rawRequirements.putAll(source.rawRequirements);
+            this.recipeSteps.clear();
+            this.recipeSteps.addAll(source.recipeSteps);
+        }
+    }
+
+
+
     public List<String> biomeIds() {
         return this.biomeIds;
     }
@@ -381,6 +603,37 @@ public final class MinecraftKnowledgeBase {
     ) {
         public RecipeFact {
             ingredients = List.copyOf(ingredients);
+        }
+    }
+
+    public record RecipeStep(
+            String recipeId,
+            String type,
+            String outputId,
+            int batches,
+            int outputCount,
+            Map<String, Integer> ingredientCounts
+    ) {
+        public RecipeStep {
+            ingredientCounts = Map.copyOf(ingredientCounts);
+        }
+    }
+
+    public record DependencyPlan(
+            String targetItemId,
+            int targetCount,
+            Map<String, Integer> rawRequirements,
+            List<RecipeStep> recipeSteps,
+            int estimatedGatherUnits,
+            boolean resolvedFromKnownRecipes
+    ) {
+        public DependencyPlan {
+            rawRequirements = Map.copyOf(rawRequirements);
+            recipeSteps = List.copyOf(recipeSteps);
+        }
+
+        static DependencyPlan empty(String targetItemId) {
+            return new DependencyPlan(targetItemId, 0, Map.of(), List.of(), 0, false);
         }
     }
 
