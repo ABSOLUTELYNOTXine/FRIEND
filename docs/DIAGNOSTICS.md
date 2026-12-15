@@ -4,7 +4,7 @@ Detailed diagnostics are emitted at debug level. The ordinary info log retains c
 
 | Tag | Contents |
 |---|---|
-| [FRIEND_PERCEPTION_JSON] | Self state, view cone, nearby entities, 63 directional view-ray observations, including misses and block interaction properties, biome, dimension, weather and time |
+| [FRIEND_PERCEPTION_JSON] | Self state, view cone, nearby entities, 17 view-ray block observations, biome, dimension, weather and time |
 | [FRIEND_COGNITION_JSON] | Motivation, relationships, attention/focus, candidate and active goals, plan status and final motor command |
 | [FRIEND_NEURAL_JSON] | Legacy fixed-weight goal/motivation policy trace |
 | [FRIEND_TEMPORAL_JSON] | Temporal model readiness, action/gameplay/interface/transition counts, self-transition count and action/next-state prediction loss |

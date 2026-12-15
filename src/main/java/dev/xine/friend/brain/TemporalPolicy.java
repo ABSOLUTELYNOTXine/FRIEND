@@ -30,7 +30,8 @@ public final class TemporalPolicy {
     private static final int MENU_SLOT_FEATURE = BLOCK_FEATURE_OFFSET
             + MAX_BLOCKS * BLOCK_FEATURES_PER_RAY;
     private static final int CARRIED_ITEM_FEATURE = MENU_SLOT_FEATURE + 1;
-    private static final int EVENT_FEATURE_OFFSET = CARRIED_ITEM_FEATURE + 1;
+    private static final int CARRIED_COUNT_FEATURE = CARRIED_ITEM_FEATURE + 1;
+    private static final int EVENT_FEATURE_OFFSET = CARRIED_COUNT_FEATURE + 1;
     private static final int EVENT_HASH_OFFSET = EVENT_FEATURE_OFFSET + 16;
     private static final int SELF_CONTEXT_OFFSET = EVENT_HASH_OFFSET + 8;
     private static final int FEATURE_COUNT = SELF_CONTEXT_OFFSET + 9;
@@ -655,7 +656,7 @@ public final class TemporalPolicy {
             features[21] = sample.mouseButton() / 2.0F;
             features[22] = clamp(sample.mouseX() / (float) sample.screenWidth(), 0.0F, 1.0F);
             features[23] = clamp(sample.mouseY() / (float) sample.screenHeight(), 0.0F, 1.0F);
-            features[318] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
+            features[CARRIED_COUNT_FEATURE] = clamp(sample.carriedCount() / 64.0F, 0.0F, 1.0F);
             features[MENU_SLOT_FEATURE] = clamp(sample.menuSlotCount() / 128.0F, 0.0F, 1.0F);
             features[CARRIED_ITEM_FEATURE] = (float) Math.sin(sample.carriedItem().hashCode() * 0.000013D);
             encodeInventory(features, ids, counts, damage);

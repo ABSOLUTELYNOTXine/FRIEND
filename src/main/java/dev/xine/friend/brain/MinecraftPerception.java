@@ -11,61 +11,38 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class MinecraftPerception {
     private static final Gson GSON = new Gson();
     private static final double PERCEPTION_RADIUS = 38.0D;
     private static final double MAX_VIEW_YAW = 90.0D;
     private static final double MAX_VIEW_PITCH = 60.0D;
-    private static final double BLOCK_RAY_DISTANCE = 24.0D;
-    private static final float[] RAY_YAW_OFFSETS = {
-            -72.0F, -54.0F, -36.0F, -18.0F, 0.0F, 18.0F, 36.0F, 54.0F, 72.0F
-    };
-    private static final float[] RAY_PITCH_OFFSETS = {
-            -45.0F, -30.0F, -15.0F, 0.0F, 15.0F, 30.0F, 45.0F
-    };
 
     public static PerceptionFrame capture(ServerPlayer self, ServerLevel level) {
-        return captureInternal(self, level, false, Float.NaN, Float.NaN).frame();
+        return captureInternal(self, level, false).frame();
     }
 
     public static CaptureResult captureFast(ServerPlayer self, ServerLevel level) {
-        return captureInternal(self, level, false, Float.NaN, Float.NaN);
+        return captureInternal(self, level, false);
     }
 
     public static CaptureResult captureDetailed(ServerPlayer self, ServerLevel level) {
-        return captureInternal(self, level, true, Float.NaN, Float.NaN);
-    }
-
-    public static CaptureResult captureDetailed(
-            ServerPlayer self,
-            ServerLevel level,
-            float cameraYaw,
-            float cameraPitch
-    ) {
-        return captureInternal(self, level, true, cameraYaw, cameraPitch);
+        return captureInternal(self, level, true);
     }
 
     private static CaptureResult captureInternal(
             ServerPlayer self,
             ServerLevel level,
-            boolean includeDiagnostics,
-            float requestedCameraYaw,
-            float requestedCameraPitch
+            boolean includeDiagnostics
     ) {
-        float cameraYaw = Float.isFinite(requestedCameraYaw)
-                ? Mth.wrapDegrees(requestedCameraYaw)
-                : self.getYHeadRot();
-        float cameraPitch = Float.isFinite(requestedCameraPitch)
-                ? Mth.clamp(requestedCameraPitch, -90.0F, 90.0F)
-                : self.getXRot();
         List<EntityObservation> observations = new ArrayList<>();
         StringBuilder diagnostic = includeDiagnostics ? new StringBuilder(8192) : null;
         Vec3 selfVelocity = self.getDeltaMovement();
@@ -79,8 +56,6 @@ public final class MinecraftPerception {
                     .append(",\"z\":").append(number(self.getZ()))
                     .append(",\"headYaw\":").append(number(self.getYHeadRot()))
                     .append(",\"bodyYaw\":").append(number(self.getYRot()))
-                    .append(",\"cameraYaw\":").append(number(cameraYaw))
-                    .append(",\"cameraPitch\":").append(number(cameraPitch))
                     .append(",\"pitch\":").append(number(self.getXRot()))
                     .append(",\"velocity\":[")
                     .append(number(selfVelocity.x)).append(',')
@@ -109,12 +84,12 @@ public final class MinecraftPerception {
             double dz = entity.getZ() - self.getZ();
             double horizontalDistance = Math.max(0.001D, Math.sqrt(dx * dx + dz * dz));
             float targetYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-            double yawDifference = Math.abs(Mth.wrapDegrees(targetYaw - cameraYaw));
+            double yawDifference = Math.abs(Mth.wrapDegrees(targetYaw - self.getYHeadRot()));
 
             double verticalDifference = entity.getY() + entity.getEyeHeight() * 0.75D
                     - (self.getY() + self.getEyeHeight());
             float targetPitch = (float) -Math.toDegrees(Math.atan2(verticalDifference, horizontalDistance));
-            double pitchDifference = Math.abs(Mth.wrapDegrees(targetPitch - cameraPitch));
+            double pitchDifference = Math.abs(Mth.wrapDegrees(targetPitch - self.getXRot()));
 
             boolean horizontalInView = yawDifference <= MAX_VIEW_YAW;
             boolean verticalInView = pitchDifference <= MAX_VIEW_PITCH;
@@ -191,7 +166,7 @@ public final class MinecraftPerception {
                         .append(number(entity.getDeltaMovement().z)).append("]}");
             }
         }
-        List<BlockObservation> blockObservations = captureVisibleBlocks(self, level, cameraYaw, cameraPitch);
+        List<BlockObservation> blockObservations = captureVisibleBlocks(self, level);
         if (diagnostic != null) {
             diagnostic.append("],\"blocks\":[");
             for (int i = 0; i < blockObservations.size(); i++) {
@@ -203,17 +178,6 @@ public final class MinecraftPerception {
                         .append(BlockPos.getY(block.packedPosition())).append(',')
                         .append(BlockPos.getZ(block.packedPosition())).append(']')
                         .append(",\"distance\":").append(number(block.distance()))
-                        .append(",\"yawOffset\":").append(number(block.yawOffset()))
-                        .append(",\"pitchOffset\":").append(number(block.pitchOffset()))
-                        .append(",\"centerRay\":").append(block.centerRay())
-                        .append(",\"hit\":").append(block.hit())
-                        .append(",\"face\":[").append(block.faceX()).append(',')
-                        .append(block.faceY()).append(',').append(block.faceZ()).append(']')
-                        .append(",\"destroySpeed\":").append(number(block.destroySpeed()))
-                        .append(",\"requiresCorrectTool\":").append(block.requiresCorrectTool())
-                        .append(",\"solid\":").append(block.solid())
-                        .append(",\"fluid\":").append(block.fluid())
-                        .append(",\"blockLight\":").append(block.blockLight())
                         .append(",\"observedAtTick\":").append(block.observedAtTick())
                         .append('}');
             }
@@ -227,8 +191,8 @@ public final class MinecraftPerception {
                 level.getGameTime(),
                 new SelfState(
                         new WorldVector(self.getX(), self.getY(), self.getZ()),
-                        cameraYaw,
-                        cameraPitch,
+                        self.getYRot(),
+                        self.getXRot(),
                         self.getHealth(),
                         self.getMaxHealth(),
                         self.onGround(),
@@ -255,103 +219,64 @@ public final class MinecraftPerception {
 
     private static List<BlockObservation> captureVisibleBlocks(
             ServerPlayer self,
-            ServerLevel level,
-            float cameraYaw,
-            float cameraPitch
+            ServerLevel level
     ) {
         Vec3 eye = self.getEyePosition();
-        List<BlockObservation> observations = new ArrayList<>(
-                RAY_YAW_OFFSETS.length * RAY_PITCH_OFFSETS.length
-        );
-        long observedAtTick = level.getGameTime();
+        float[][] rayOffsets = {
+                {0.0F, 0.0F},
+                {-15.0F, 0.0F},
+                {15.0F, 0.0F},
+                {-30.0F, 0.0F},
+                {30.0F, 0.0F},
+                {-45.0F, 0.0F},
+                {45.0F, 0.0F},
+                {-60.0F, 0.0F},
+                {60.0F, 0.0F},
+                {-75.0F, 0.0F},
+                {75.0F, 0.0F},
+                {0.0F, -18.0F},
+                {0.0F, 18.0F},
+                {-30.0F, -18.0F},
+                {30.0F, -18.0F},
+                {-30.0F, 18.0F},
+                {30.0F, 18.0F}
+        };
+        Map<Long, BlockObservation> observed = new LinkedHashMap<>();
 
-        for (float pitchOffset : RAY_PITCH_OFFSETS) {
-            for (float yawOffset : RAY_YAW_OFFSETS) {
-                Vec3 direction = viewVector(
-                        cameraYaw + yawOffset,
-                        Mth.clamp(cameraPitch + pitchOffset, -90.0F, 90.0F)
-                );
-                Vec3 end = eye.add(direction.scale(BLOCK_RAY_DISTANCE));
-                HitResult hit = level.clip(new ClipContext(
-                        eye,
-                        end,
-                        ClipContext.Block.OUTLINE,
-                        ClipContext.Fluid.ANY,
-                        self
-                ));
+        for (float[] offset : rayOffsets) {
+            Vec3 direction = viewVector(
+                    self.getYHeadRot() + offset[0],
+                    self.getXRot() + offset[1]
+            );
+            Vec3 end = eye.add(direction.scale(12.0D));
+            HitResult hit = level.clip(new ClipContext(
+                    eye,
+                    end,
+                    ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,
+                    self
+            ));
 
-                boolean hitBlock = hit instanceof BlockHitResult blockHit
-                        && hit.getType() == HitResult.Type.BLOCK;
-                if (!hitBlock) {
-                    observations.add(new BlockObservation(
-                            0L,
-                            "minecraft:air",
-                            BLOCK_RAY_DISTANCE,
-                            observedAtTick,
-                            yawOffset,
-                            pitchOffset,
-                            0,
-                            0,
-                            0,
-                            yawOffset == 0.0F && pitchOffset == 0.0F,
-                            false,
-                            0.0F,
-                            false,
-                            false,
-                            false,
-                            0
-                    ));
-                    continue;
-                }
-
-                BlockHitResult blockHit = (BlockHitResult) hit;
-                BlockPos position = blockHit.getBlockPos();
-                var state = level.getBlockState(position);
-                if (state.isAir()) {
-                    observations.add(new BlockObservation(
-                            0L,
-                            "minecraft:air",
-                            BLOCK_RAY_DISTANCE,
-                            observedAtTick,
-                            yawOffset,
-                            pitchOffset,
-                            0,
-                            0,
-                            0,
-                            yawOffset == 0.0F && pitchOffset == 0.0F,
-                            false,
-                            0.0F,
-                            false,
-                            false,
-                            false,
-                            0
-                    ));
-                    continue;
-                }
-
-                var face = blockHit.getDirection();
-                observations.add(new BlockObservation(
-                        position.asLong(),
-                        BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
-                        eye.distanceTo(blockHit.getLocation()),
-                        observedAtTick,
-                        yawOffset,
-                        pitchOffset,
-                        face.getStepX(),
-                        face.getStepY(),
-                        face.getStepZ(),
-                        yawOffset == 0.0F && pitchOffset == 0.0F,
-                        true,
-                        state.getDestroySpeed(level, position),
-                        state.requiresCorrectToolForDrops(),
-                        !state.getCollisionShape(level, position).isEmpty(),
-                        !state.getFluidState().isEmpty(),
-                        level.getBrightness(LightLayer.BLOCK, position)
-                ));
+            if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK) {
+                continue;
             }
+
+            BlockPos position = blockHit.getBlockPos();
+            var state = level.getBlockState(position);
+            if (state.isAir()) {
+                continue;
+            }
+
+            long packedPosition = position.asLong();
+            observed.putIfAbsent(packedPosition, new BlockObservation(
+                    packedPosition,
+                    BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                    eye.distanceTo(blockHit.getLocation()),
+                    level.getGameTime()
+            ));
         }
 
-        return List.copyOf(observations);
+        return List.copyOf(observed.values());
     }
 
     private static Vec3 viewVector(float yaw, float pitch) {

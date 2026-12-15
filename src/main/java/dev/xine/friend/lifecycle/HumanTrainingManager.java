@@ -123,9 +123,7 @@ public final class HumanTrainingManager {
         try {
             MinecraftPerception.CaptureResult perception = MinecraftPerception.captureDetailed(
                     sender,
-                    sender.serverLevel(),
-                    sample.yaw(),
-                    sample.pitch()
+                    sender.serverLevel()
             );
             long eventStartTick = previousTick == Long.MIN_VALUE ? serverTick - 1L : previousTick;
             List<ExperienceEvent> events = drainEvents(sender.getUUID(), eventStartTick, serverTick);

@@ -156,13 +156,6 @@ public final class AgentWorldData extends SavedData {
         return this.trainingEnabled;
     }
 
-    public boolean isDemonstrationActive(MinecraftServer server) {
-        return this.trainingEnabled
-                && this.trainingOwnerId != null
-                && server != null
-                && server.getPlayerList().getPlayer(this.trainingOwnerId) != null;
-    }
-
     public void setTrainingEnabled(boolean enabled) {
         if (this.trainingEnabled != enabled) {
             this.trainingEnabled = enabled;
