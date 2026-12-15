@@ -55,7 +55,7 @@ public final class HumanTrainingManager {
             int z,
             String detail
     ) {
-        if (player == null || player.getServer() == null) return;
+        if (player == null || player.getServer() == null || player.isCreative() || player.isSpectator()) return;
         AgentWorldData worldData = AgentWorldData.get(player.getServer());
         if (!worldData.isTrainingEnabled() || !worldData.isTrainingOwner(player.getUUID())) return;
 
@@ -99,6 +99,7 @@ public final class HumanTrainingManager {
     }
 
     public static void accept(ServerPlayer sender, HumanActionPacket sample) {
+        if (sender == null || sender.isCreative() || sender.isSpectator()) return;
         MinecraftServer server = sender.getServer();
         if (server == null) return;
 
