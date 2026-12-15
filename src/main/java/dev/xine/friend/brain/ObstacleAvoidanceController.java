@@ -37,6 +37,7 @@ final class ObstacleAvoidanceController {
         double rightPressure = 0.0D;
 
         for (BlockObservation block : blocks) {
+            if (!block.hit()) continue;
             BlockPos position = BlockPos.of(block.packedPosition());
             double dx = position.getX() + 0.5D - self.position().x();
             double dz = position.getZ() + 0.5D - self.position().z();
