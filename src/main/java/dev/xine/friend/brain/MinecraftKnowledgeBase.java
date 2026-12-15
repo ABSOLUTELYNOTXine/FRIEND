@@ -299,19 +299,19 @@ public final class MinecraftKnowledgeBase {
         int available = state.inventory.getOrDefault(itemId, 0);
         int taken = Math.min(available, requestedCount);
         if (taken > 0) {
-            this.setInventoryCount(state, itemId, available - taken);
+            setInventoryCount(state, itemId, available - taken);
         }
         int missing = requestedCount - taken;
         if (missing <= 0) return true;
 
         if (depth >= maximumDepth || activePath.contains(itemId)) {
-            this.addRawRequirement(state, itemId, missing);
+            addRawRequirement(state, itemId, missing);
             return false;
         }
 
         List<RecipeFact> candidates = recipeGraph.getOrDefault(itemId, List.of());
         if (candidates.isEmpty()) {
-            this.addRawRequirement(state, itemId, missing);
+            addRawRequirement(state, itemId, missing);
             return false;
         }
 
@@ -333,7 +333,7 @@ public final class MinecraftKnowledgeBase {
             for (IngredientFact ingredient : recipe.ingredients()) {
                 if (ingredient.choices().isEmpty()) continue;
                 for (int batch = 0; batch < batches; batch++) {
-                    AlternativeResolution alternative = this.resolveIngredientAlternative(
+                    AlternativeResolution alternative = resolveIngredientAlternative(
                             ingredient.choices(),
                             maximumDepth,
                             depth + 1,
@@ -381,7 +381,7 @@ public final class MinecraftKnowledgeBase {
         }
 
         if (bestState == null) {
-            this.addRawRequirement(state, itemId, missing);
+            addRawRequirement(state, itemId, missing);
             return false;
         }
 
@@ -406,7 +406,7 @@ public final class MinecraftKnowledgeBase {
             if (choice == null || choice.isBlank()) continue;
             PlanState trial = currentState.copy();
             int previousRaw = trial.rawRequirements.values().stream().mapToInt(Integer::intValue).sum();
-            boolean resolved = this.resolveDependency(
+            boolean resolved = resolveDependency(
                     choice,
                     1,
                     maximumDepth,
