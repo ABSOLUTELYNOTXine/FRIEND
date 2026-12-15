@@ -9,6 +9,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
@@ -138,6 +140,16 @@ public final class MinecraftPerception {
                 kind = EntityKind.OTHER;
             }
 
+            String itemId = "";
+            int itemCount = 0;
+            if (entity instanceof ItemEntity itemEntity) {
+                ItemStack stack = itemEntity.getItem();
+                if (!stack.isEmpty()) {
+                    itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                    itemCount = stack.getCount();
+                }
+            }
+
             boolean lookingAtSelf = false;
             if (entity instanceof Player observingPlayer) {
                 Vec3 directionToSelf = self.getEyePosition()
@@ -162,7 +174,9 @@ public final class MinecraftPerception {
                         visible,
                         peripheral,
                         lookingAtSelf,
-                        level.getGameTime()
+                        level.getGameTime(),
+                        itemId,
+                        itemCount
                 ));
             }
 
@@ -185,6 +199,8 @@ public final class MinecraftPerception {
                         .append(",\"lineOfSight\":").append(lineOfSight)
                         .append(",\"peripheral\":").append(peripheral)
                         .append(",\"lookingAtFriend\":").append(lookingAtSelf)
+                        .append(",\"itemId\":").append(GSON.toJson(itemId))
+                        .append(",\"itemCount\":").append(itemCount)
                         .append(",\"velocity\":[")
                         .append(number(entity.getDeltaMovement().x)).append(',')
                         .append(number(entity.getDeltaMovement().y)).append(',')

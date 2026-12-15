@@ -277,6 +277,25 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void learnedJumpRequiresGroundedObstacleAndForwardMovement() {
+        assertTrue(TemporalPolicy.shouldApplyLearnedJump(
+                true, true, false, false, 0.8F, true, 0.9F
+        ));
+        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
+                true, false, false, false, 0.8F, true, 0.9F
+        ));
+        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
+                true, true, true, false, 0.8F, true, 0.9F
+        ));
+        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
+                true, true, false, false, 0.8F, false, 0.9F
+        ));
+        assertFalse(TemporalPolicy.shouldApplyLearnedJump(
+                true, true, false, false, 0.2F, true, 0.9F
+        ));
+    }
+
+    @Test
     void itemDropObservationPreservesItemIdentityAndStackCount() {
         UUID id = UUID.randomUUID();
         EntityObservation drop = new EntityObservation(

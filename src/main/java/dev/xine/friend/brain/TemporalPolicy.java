@@ -67,12 +67,6 @@ public final class TemporalPolicy {
     private long pendingDemonstrationTick = Long.MIN_VALUE;
     private String pendingDimension = "";
     private float[] latestActionOutput = new float[ACTION_COUNT];
-    private float[] lastAdvanceFeatures;
-    private float[] lastAdvanceFastBefore;
-    private float[] lastAdvanceSlowBefore;
-    private float[] lastAdvanceFastAfter;
-    private float[] lastAdvanceSlowCandidate;
-    private static final float RESERVOIR_LEARNING_RATE = 0.00012F;
     private float lastActionLoss;
     private float lastPredictionLoss;
     private long actionSamples;
@@ -175,11 +169,25 @@ public final class TemporalPolicy {
         }
         float strafe = command.strafe();
 
+        boolean obstacleAhead = frame.blocks().stream().anyMatch(block ->
+                block.centerRay() && block.hit() && block.solid() && block.distance() <= 2.4D
+        );
         boolean jump = command.jump()
-                || (command.hasMovementTarget() && confidence > 0.10F
-                && this.latestActionOutput[2] > 0.65F);
+                || shouldApplyLearnedJump(
+                        command.hasMovementTarget(),
+                        frame.self().onGround(),
+                        frame.self().inWater(),
+                        command.sneak(),
+                        forward,
+                        obstacleAhead,
+                        this.latestActionOutput[2]
+                );
         boolean sneak = command.sneak();
-        boolean sprint = command.sprint();
+        boolean sprint = command.sprint()
+                || (command.hasMovementTarget()
+                && forward > 0.05F
+                && !sneak
+                && this.latestActionOutput[4] > 0.65F);
 
         return new MotorCommand(
                 forward,
@@ -195,6 +203,24 @@ public final class TemporalPolicy {
                 command.hasMovementTarget(),
                 command.movementYaw()
         );
+    }
+
+    static boolean shouldApplyLearnedJump(
+            boolean movementTarget,
+            boolean onGround,
+            boolean inWater,
+            boolean sneaking,
+            float forward,
+            boolean obstacleAhead,
+            float modelScore
+    ) {
+        return movementTarget
+                && onGround
+                && !inWater
+                && !sneaking
+                && forward > 0.3F
+                && obstacleAhead
+                && modelScore > 0.8F;
     }
 
     public boolean shouldAttack() {
@@ -353,9 +379,6 @@ public final class TemporalPolicy {
     }
 
     private float[] advance(float[] features, float[] fastState, float[] slowState) {
-        this.lastAdvanceFeatures = features.clone();
-        this.lastAdvanceFastBefore = fastState.clone();
-        this.lastAdvanceSlowBefore = slowState.clone();
         float[] nextFast = new float[FAST_SIZE];
         for (int neuron = 0; neuron < FAST_SIZE; neuron++) {
             double value = this.fastBias[neuron];
@@ -372,7 +395,6 @@ public final class TemporalPolicy {
         }
 
         float[] nextSlow = new float[SLOW_SIZE];
-        float[] slowCandidates = new float[SLOW_SIZE];
         for (int neuron = 0; neuron < SLOW_SIZE; neuron++) {
             double value = this.slowBias[neuron];
             for (int input = 0; input < FEATURE_COUNT; input++) {
@@ -382,12 +404,9 @@ public final class TemporalPolicy {
                 value += this.slowRecurrent[neuron][source] * slowState[source];
             }
             float candidate = (float) Math.tanh(value);
-            slowCandidates[neuron] = candidate;
             nextSlow[neuron] = slowState[neuron] * 0.94F + candidate * 0.06F;
         }
 
-        this.lastAdvanceFastAfter = nextFast.clone();
-        this.lastAdvanceSlowCandidate = slowCandidates;
         System.arraycopy(nextFast, 0, fastState, 0, FAST_SIZE);
         System.arraycopy(nextSlow, 0, slowState, 0, SLOW_SIZE);
         return readoutVector(fastState, slowState);
@@ -432,7 +451,6 @@ public final class TemporalPolicy {
         } else {
             return target;
         }
-        this.updateRecurrentCore(readout, target, mask);
         this.lastActionLoss = this.updateReadout(
                 this.actionWeights,
                 this.actionCovariance,
@@ -441,68 +459,6 @@ public final class TemporalPolicy {
                 mask
         );
         return target;
-    }
-
-    private void updateRecurrentCore(float[] readout, float[] target, boolean[] mask) {
-        if (this.lastAdvanceFeatures == null
-                || this.lastAdvanceFastBefore == null
-                || this.lastAdvanceSlowBefore == null
-                || this.lastAdvanceFastAfter == null
-                || this.lastAdvanceSlowCandidate == null) return;
-
-        float[] gradient = new float[READOUT_SIZE];
-        int active = 0;
-        for (int output = 0; output < ACTION_COUNT; output++) {
-            if (!mask[output]) continue;
-            double prediction = 0.0D;
-            for (int i = 0; i < READOUT_SIZE; i++) {
-                prediction += this.actionWeights[output][i] * readout[i];
-            }
-            double error = prediction - target[output];
-            if (!Double.isFinite(error)) continue;
-            active++;
-            for (int i = 0; i < READOUT_SIZE - 1; i++) {
-                gradient[i] += (float) (2.0D * error * this.actionWeights[output][i]);
-            }
-        }
-        if (active == 0) return;
-        float normalizer = 1.0F / active;
-        for (int i = 0; i < gradient.length; i++) gradient[i] *= normalizer;
-
-        for (int neuron = 0; neuron < FAST_SIZE; neuron++) {
-            float activation = this.lastAdvanceFastAfter[neuron];
-            float delta = clamp(gradient[neuron], -3.0F, 3.0F)
-                    * (1.0F - activation * activation);
-            this.fastBias[neuron] -= RESERVOIR_LEARNING_RATE * delta;
-            for (int input = 0; input < FEATURE_COUNT; input++) {
-                this.fastInput[neuron][input] -= RESERVOIR_LEARNING_RATE
-                        * delta * this.lastAdvanceFeatures[input];
-            }
-            for (int source = 0; source < FAST_SIZE; source++) {
-                this.fastRecurrent[neuron][source] -= RESERVOIR_LEARNING_RATE
-                        * delta * this.lastAdvanceFastBefore[source];
-            }
-            for (int source = 0; source < SLOW_SIZE; source++) {
-                this.fastSlow[neuron][source] -= RESERVOIR_LEARNING_RATE
-                        * delta * this.lastAdvanceSlowBefore[source];
-            }
-        }
-
-        for (int neuron = 0; neuron < SLOW_SIZE; neuron++) {
-            int index = FAST_SIZE + neuron;
-            float candidate = this.lastAdvanceSlowCandidate[neuron];
-            float delta = clamp(gradient[index], -3.0F, 3.0F)
-                    * 0.06F * (1.0F - candidate * candidate);
-            this.slowBias[neuron] -= RESERVOIR_LEARNING_RATE * delta;
-            for (int input = 0; input < FEATURE_COUNT; input++) {
-                this.slowInput[neuron][input] -= RESERVOIR_LEARNING_RATE
-                        * delta * this.lastAdvanceFeatures[input];
-            }
-            for (int source = 0; source < SLOW_SIZE; source++) {
-                this.slowRecurrent[neuron][source] -= RESERVOIR_LEARNING_RATE
-                        * delta * this.lastAdvanceSlowBefore[source];
-            }
-        }
     }
 
     private float trainPrediction(float[] readout, float[] nextFeatures) {
