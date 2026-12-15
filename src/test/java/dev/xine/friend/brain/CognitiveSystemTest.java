@@ -911,7 +911,22 @@ class CognitiveSystemTest {
                 new WorldVector(1.0D, 0.0D, 0.0D), 0.2D, 0.0F, 0
         );
         double predictionError = learner.observeOutcome(
-                frame(2L, List.of()),
+                new PerceptionFrame(
+                        2L,
+                        new SelfState(
+                                new WorldVector(1.0D, 0.0D, 0.0D),
+                                0.0F,
+                                0.0F,
+                                20.0F,
+                                20.0F,
+                                true,
+                                false,
+                                "overworld"
+                        ),
+                        List.of(),
+                        List.of(),
+                        EnvironmentState.EMPTY
+                ),
                 afterSelf,
                 0,
                 false,
