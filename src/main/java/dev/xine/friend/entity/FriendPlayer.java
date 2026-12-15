@@ -365,7 +365,10 @@ public final class FriendPlayer extends ServerPlayer {
                 this.playerMotor.setLookTarget(brainOutput.lookYaw(), brainOutput.lookPitch());
             }
             if (brainOutput.hasMovementTarget()) {
-                this.playerMotor.setMovementTarget(brainOutput.movementYaw());
+                this.playerMotor.setMovementTarget(
+                        brainOutput.movementYaw(),
+                        "ESCAPE".equals(brainOutput.activeGoal())
+                );
             }
 
             PlayerMotor.Output output = this.playerMotor.tick(

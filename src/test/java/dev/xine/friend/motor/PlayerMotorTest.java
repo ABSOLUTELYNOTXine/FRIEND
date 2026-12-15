@@ -56,6 +56,39 @@ class PlayerMotorTest {
     }
 
     @Test
+    void urgentMovementHeadingTurnsTheBodyFaster() {
+        PlayerMotor normalMotor = new PlayerMotor();
+        PlayerMotor urgentMotor = new PlayerMotor();
+        PlayerMotor.Output normal = null;
+        PlayerMotor.Output urgent = null;
+        InputFrame forward = new InputFrame(
+                1.0F, 0.0F, false, false, true,
+                false, false, 0, 0.0F, 0.0F
+        );
+
+        for (int tick = 0; tick < 8; tick++) {
+            normalMotor.setMovementTarget(180.0F);
+            urgentMotor.setMovementTarget(180.0F, true);
+            normal = normalMotor.tick(
+                    normal == null ? 0.0F : normal.cameraYaw(),
+                    normal == null ? 0.0F : normal.bodyYaw(),
+                    0.0F,
+                    forward,
+                    1.0F / 20.0F
+            );
+            urgent = urgentMotor.tick(
+                    urgent == null ? 0.0F : urgent.cameraYaw(),
+                    urgent == null ? 0.0F : urgent.bodyYaw(),
+                    0.0F,
+                    forward,
+                    1.0F / 20.0F
+            );
+        }
+
+        assertTrue(Math.abs(urgent.bodyYaw()) > Math.abs(normal.bodyYaw()));
+    }
+
+    @Test
     void forwardInputAcceleratesAndBrakesGradually() {
         PlayerMotor motor = new PlayerMotor();
         InputFrame forward = new InputFrame(

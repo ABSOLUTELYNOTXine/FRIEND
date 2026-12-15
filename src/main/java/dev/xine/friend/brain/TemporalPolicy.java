@@ -153,7 +153,10 @@ public final class TemporalPolicy {
         float predictedForward = clamp(this.latestActionOutput[0], -1.0F, 1.0F);
         float predictedStrafe = clamp(this.latestActionOutput[1], -1.0F, 1.0F);
         float forward = mix(command.forward(), predictedForward, blend);
-        float strafe = mix(command.strafe(), predictedStrafe, blend);
+        if (command.hasMovementTarget() && command.forward() > 0.0F) {
+            forward = Math.max(0.18F, forward);
+        }
+        float strafe = clamp(mix(command.strafe(), predictedStrafe, blend), -0.30F, 0.30F);
 
         boolean jump = confidence > 0.10F
                 ? this.latestActionOutput[2] > 0.35F
@@ -165,29 +168,15 @@ public final class TemporalPolicy {
                 ? this.latestActionOutput[4] > 0.35F
                 : command.sprint();
 
-        float yawDelta = clamp(this.latestActionOutput[11] * 90.0F, -24.0F, 24.0F);
-        float pitchDelta = clamp(this.latestActionOutput[12] * 45.0F, -12.0F, 12.0F);
-        float cameraYaw = command.hasLookTarget()
-                ? command.lookYaw()
-                : actor.getYHeadRot();
-        float cameraPitch = command.hasLookTarget()
-                ? command.lookPitch()
-                : actor.getXRot();
-        float predictedYaw = Mth.wrapDegrees(cameraYaw + yawDelta * blend);
-        float predictedPitch = Mth.clamp(cameraPitch + pitchDelta * blend, -90.0F, 90.0F);
-        boolean hasLookTarget = command.hasLookTarget()
-                || Math.abs(yawDelta * blend) > 0.04F
-                || Math.abs(pitchDelta * blend) > 0.04F;
-
         return new MotorCommand(
                 forward,
                 strafe,
                 jump,
                 sneak,
                 sprint,
-                hasLookTarget,
-                hasLookTarget ? predictedYaw : command.lookYaw(),
-                hasLookTarget ? predictedPitch : command.lookPitch(),
+                command.hasLookTarget(),
+                command.lookYaw(),
+                command.lookPitch(),
                 command.focusEntityId(),
                 command.description() + " [temporal policy]",
                 command.hasMovementTarget(),

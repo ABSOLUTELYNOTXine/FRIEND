@@ -21,6 +21,7 @@ public final class PlayerMotor {
     private float targetYaw;
     private float targetPitch;
     private boolean pendingMovementTarget;
+    private boolean urgentMovementTarget;
     private float movementTargetYaw;
     private float forwardInput;
     private float strafeInput;
@@ -32,8 +33,13 @@ public final class PlayerMotor {
     }
 
     public void setMovementTarget(float yaw) {
+        this.setMovementTarget(yaw, false);
+    }
+
+    public void setMovementTarget(float yaw, boolean urgent) {
         this.movementTargetYaw = AngularMotionController.wrapDegrees(yaw);
         this.pendingMovementTarget = true;
+        this.urgentMovementTarget = urgent;
     }
 
     public void addMouseDelta(float yawDelta, float pitchDelta) {
@@ -78,10 +84,13 @@ public final class PlayerMotor {
             bodyTarget = this.movementTargetYaw;
         }
 
+        float bodyMaxSpeed = this.urgentMovementTarget ? 420.0F : BODY_MAX_SPEED;
+        float bodyAcceleration = this.urgentMovementTarget ? 2200.0F : BODY_ACCELERATION;
         float newBodyYaw = this.bodyYaw.step(
-                bodyTarget, dt, BODY_MAX_SPEED, BODY_ACCELERATION
+                bodyTarget, dt, bodyMaxSpeed, bodyAcceleration
         );
         this.pendingMovementTarget = false;
+        this.urgentMovementTarget = false;
 
         float forwardRate = Math.abs(input.forward()) > Math.abs(this.forwardInput) ? 5.0F : 8.0F;
         float strafeRate = Math.abs(input.strafe()) > Math.abs(this.strafeInput) ? 5.5F : 9.0F;
@@ -99,6 +108,7 @@ public final class PlayerMotor {
         this.targetPitch = Mth.clamp(currentPitch, -90.0F, 90.0F);
         this.pendingLookTarget = false;
         this.pendingMovementTarget = false;
+        this.urgentMovementTarget = false;
         this.forwardInput = 0.0F;
         this.strafeInput = 0.0F;
         this.initialized = true;

@@ -281,20 +281,41 @@ class CognitiveSystemTest {
     }
 
     @Test
-    void hostileCreatesEmergencyEscapeGoal() {
-        GoalSelector selector = new GoalSelector(41L);
+    void nearbyHostileStartsDedicatedEmergencyEscape() {
+        ThreatEscapeController controller = new ThreatEscapeController();
         UUID zombie = UUID.randomUUID();
+        PerceptionFrame frame = frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D)));
+
+        ThreatEscapeController.Decision decision = controller.update(frame, null).orElseThrow();
+
+        assertEquals(180.0F, decision.heading(), 15.0F);
+        assertEquals(1, decision.threatCount());
+    }
+
+    @Test
+    void playerLookingAtFriendDoesNotCreateAnAutonomousSocialGoal() {
+        GoalSelector selector = new GoalSelector(41L);
+        UUID playerId = UUID.randomUUID();
+        EntityObservation lookingBack = new EntityObservation(
+                playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
+                new WorldVector(0.0D, 0.0D, 5.0D),
+                WorldVector.ZERO,
+                5.0D, true, false, true, 20L
+        );
+        PerceptionFrame frame = frame(20L, List.of(lookingBack));
+        NeuralPolicy.NeuralDecision neural = neural(frame);
+
         Goal goal = selector.select(
-                frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D))),
-                new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D),
-                Set.of(),
+                frame,
+                new MotivationState(0.0D, 1.0D, 0.2D, 0.0D, 0.5D),
+                Set.of(playerId),
                 null,
                 new RelationshipSystem(),
-                neural(frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D))))
+                neural
         ).orElseThrow();
 
-        assertEquals(GoalType.ESCAPE, goal.type());
-        assertEquals(100, goal.priority());
+        assertFalse(goal.type() == GoalType.APPROACH_PLAYER);
+        assertFalse(goal.type() == GoalType.SOCIALIZE);
     }
 
     @Test
