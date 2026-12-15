@@ -5,6 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -970,6 +971,115 @@ class CognitiveSystemTest {
         assertEquals(1L, cerebellum.transitions());
         assertTrue(error > 0.0D);
         assertTrue(cerebellum.averagePredictionError() > 0.0D);
+    }
+
+    @Test
+    void recipeGraphPlansBackwardThroughIntermediateRecipes() {
+        Map<String, List<MinecraftKnowledgeBase.RecipeFact>> graph = new java.util.HashMap<>();
+        graph.put("minecraft:oak_planks", List.of(new MinecraftKnowledgeBase.RecipeFact(
+                "minecraft:planks_from_log",
+                "minecraft:crafting",
+                "minecraft:oak_planks",
+                4,
+                1,
+                1,
+                List.of(new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_log")))
+        )));
+        graph.put("minecraft:stick", List.of(new MinecraftKnowledgeBase.RecipeFact(
+                "minecraft:sticks_from_planks",
+                "minecraft:crafting",
+                "minecraft:stick",
+                4,
+                1,
+                2,
+                List.of(
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks"))
+                )
+        )));
+        graph.put("minecraft:wooden_pickaxe", List.of(new MinecraftKnowledgeBase.RecipeFact(
+                "minecraft:wooden_pickaxe",
+                "minecraft:crafting",
+                "minecraft:wooden_pickaxe",
+                1,
+                3,
+                3,
+                List.of(
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:oak_planks")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:stick")),
+                        new MinecraftKnowledgeBase.IngredientFact(List.of("minecraft:stick"))
+                )
+        )));
+
+        MinecraftKnowledgeBase.DependencyPlan plan = MinecraftKnowledgeBase.planDependencies(
+                graph,
+                "minecraft:wooden_pickaxe",
+                1,
+                Map.of(),
+                8
+        );
+
+        assertEquals(2, plan.rawRequirements().get("minecraft:oak_log"));
+        assertEquals("minecraft:wooden_pickaxe",
+                plan.recipeSteps().get(plan.recipeSteps().size() - 1).outputId());
+        assertFalse(plan.resolvedFromKnownRecipes());
+    }
+
+    @Test
+    void recipeGraphUsesAnAvailableAlternativeIngredient() {
+        Map<String, List<MinecraftKnowledgeBase.RecipeFact>> graph = Map.of(
+                "minecraft:oak_planks",
+                List.of(new MinecraftKnowledgeBase.RecipeFact(
+                        "minecraft:planks_from_any_log",
+                        "minecraft:crafting",
+                        "minecraft:oak_planks",
+                        4,
+                        1,
+                        1,
+                        List.of(new MinecraftKnowledgeBase.IngredientFact(List.of(
+                                "minecraft:oak_log",
+                                "minecraft:spruce_log"
+                        )))
+                ))
+        );
+
+        MinecraftKnowledgeBase.DependencyPlan plan = MinecraftKnowledgeBase.planDependencies(
+                graph,
+                "minecraft:oak_planks",
+                4,
+                Map.of("minecraft:spruce_log", 1),
+                8
+        );
+
+        assertTrue(plan.rawRequirements().isEmpty());
+        assertEquals("minecraft:spruce_log",
+                plan.recipeSteps().get(0).ingredientCounts().keySet().iterator().next());
+    }
+
+    @Test
+    void recipeGraphStopsCyclesAndExposesTheUnresolvedRawDependency() {
+        Map<String, List<MinecraftKnowledgeBase.RecipeFact>> graph = Map.of(
+                "test:a",
+                List.of(new MinecraftKnowledgeBase.RecipeFact(
+                        "test:a_from_b", "minecraft:crafting", "test:a", 1, 1, 1,
+                        List.of(new MinecraftKnowledgeBase.IngredientFact(List.of("test:b")))
+                )),
+                "test:b",
+                List.of(new MinecraftKnowledgeBase.RecipeFact(
+                        "test:b_from_a", "minecraft:crafting", "test:b", 1, 1, 1,
+                        List.of(new MinecraftKnowledgeBase.IngredientFact(List.of("test:a")))
+                ))
+        );
+
+        MinecraftKnowledgeBase.DependencyPlan plan = MinecraftKnowledgeBase.planDependencies(
+                graph, "test:a", 1, Map.of(), 8
+        );
+
+        assertFalse(plan.resolvedFromKnownRecipes());
+        assertTrue(plan.rawRequirements().containsKey("test:a"));
+        assertTrue(plan.recipeSteps().size() <= 2);
     }
 
     @Test
