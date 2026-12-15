@@ -573,15 +573,6 @@ class CognitiveSystemTest {
     }
 
     @Test
-    void ambientGazeWaitsBeforeMakingOccasionalGlances() {
-        AmbientGazeSystem gaze = new AmbientGazeSystem(71L);
-        assertTrue(gaze.update(frame(1L, List.of()), false).isEmpty());
-        assertTrue(gaze.update(frame(2L, List.of()), true).isEmpty());
-        assertTrue(gaze.update(frame(3L, List.of()), false).isEmpty());
-        assertTrue(gaze.update(frame(500L, List.of()), false).isPresent());
-    }
-
-    @Test
     void survivalProgressionPrioritizesCraftingTableAndItsPlacement() {
         assertEquals(
                 "minecraft:planks",

@@ -1,6 +1,7 @@
 package dev.xine.friend.brain;
 
 import net.minecraft.core.BlockPos;
+import dev.xine.friend.motor.AngularMotionController;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
