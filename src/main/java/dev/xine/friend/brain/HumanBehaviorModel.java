@@ -285,7 +285,9 @@ public final class HumanBehaviorModel {
                 command.focusEntityId(),
                 command.description(),
                 hasMovementTarget,
-                command.movementYaw()
+                command.movementYaw(),
+                command.hasBodyYawTarget(),
+                command.bodyYawTarget()
         );
     }
 
