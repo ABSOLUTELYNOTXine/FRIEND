@@ -207,7 +207,10 @@ public final class BasalGangliaSystem {
             state[14] = (float) workspace.activation(CognitiveWorkspace.ContentType.BODY_NEED);
             state[15] = (float) workspace.activation(CognitiveWorkspace.ContentType.OBSTACLE);
             state[16] = (float) workspace.activation(CognitiveWorkspace.ContentType.SOCIAL_CUE);
-            state[17] = (float) workspace.activation(CognitiveWorkspace.ContentType.MEMORY_RECALL);
+            state[17] = (float) Math.max(
+                    workspace.activation(CognitiveWorkspace.ContentType.MEMORY_RECALL),
+                    workspace.activation(CognitiveWorkspace.ContentType.SEMANTIC_KNOWLEDGE) * 0.4D
+            );
         }
 
         if (motivation != null) {
