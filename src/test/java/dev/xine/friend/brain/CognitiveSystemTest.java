@@ -155,6 +155,14 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void creativeAndSpectatorPlayersAreExcludedFromPerception() {
+        assertTrue(MinecraftPerception.shouldIgnorePlayerMode(true, false));
+        assertTrue(MinecraftPerception.shouldIgnorePlayerMode(false, true));
+        assertTrue(MinecraftPerception.shouldIgnorePlayerMode(true, true));
+        assertFalse(MinecraftPerception.shouldIgnorePlayerMode(false, false));
+    }
+
+    @Test
     void inventorySamplesNeverTrainMovementOutputs() {
         boolean[] game = HumanBehaviorModel.outputMaskForScreenMode(
                 dev.xine.friend.network.HumanActionPacket.GAME
@@ -216,16 +224,38 @@ class CognitiveSystemTest {
         model.loadState(legacy);
         CompoundTag migrated = model.saveState();
 
-        assertEquals(2, migrated.getInt("Version"));
+        assertEquals(3, migrated.getInt("Version"));
         assertTrue(migrated.getByteArray("Weights").length > buffer.array().length);
     }
 
     @Test
-    void learnedBehaviourNetworkUsesTwoSixtyFourNeuronLayers() {
-        assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[0]);
-        assertEquals(64, HumanBehaviorModel.hiddenLayerSizes()[1]);
+    void learnedBehaviourNetworkUsesTwoTwoHundredFiftySixNeuronLayers() {
+        assertEquals(256, HumanBehaviorModel.hiddenLayerSizes()[0]);
+        assertEquals(256, HumanBehaviorModel.hiddenLayerSizes()[1]);
         assertEquals(88, HumanBehaviorModel.INPUT_COUNT);
         assertEquals(23, HumanBehaviorModel.OUTPUT_COUNT);
+        assertEquals(94487L, HumanBehaviorModel.parameterCount());
+    }
+
+    @Test
+    void versionTwoBehaviorWeightsMigrateIntoTwo256NeuronLayers() {
+        int oldFloatCount = 64 * 88 + 64 + 64 * 64 + 64 + 23 * 64 + 23;
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer
+                .allocate(oldFloatCount * Float.BYTES)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        buffer.putFloat(0, 0.125F);
+
+        CompoundTag oldState = new CompoundTag();
+        oldState.putInt("Version", 2);
+        oldState.putByteArray("Weights", buffer.array());
+
+        HumanBehaviorModel model = new HumanBehaviorModel(401L);
+        model.loadState(oldState);
+        CompoundTag migrated = model.saveState();
+
+        assertEquals(3, migrated.getInt("Version"));
+        assertEquals(94487L, HumanBehaviorModel.parameterCount());
+        assertTrue(migrated.getByteArray("Weights").length > buffer.array().length);
     }
 
     @Test
