@@ -1,187 +1,157 @@
 package dev.xine.friend.brain;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.Level;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class MinecraftCompletionPlanner {
+    private static final List<Objective> CAPABILITY_OBJECTIVES = List.of(
+            new Objective("minecraft:crafting_table", 1, 8.0D, "workstation"),
+            new Objective("minecraft:wooden_pickaxe", 1, 4.2D, "basic_mining"),
+            new Objective("minecraft:stone_pickaxe", 1, 6.2D, "stone_mining"),
+            new Objective("minecraft:furnace", 1, 5.6D, "processing"),
+            new Objective("minecraft:shield", 1, 4.4D, "defense"),
+            new Objective("minecraft:torch", 16, 4.0D, "lighting"),
+            new Objective("minecraft:bread", 8, 4.5D, "food_reserve"),
+            new Objective("minecraft:iron_pickaxe", 1, 7.0D, "iron_mining"),
+            new Objective("minecraft:iron_chestplate", 1, 4.8D, "armor"),
+            new Objective("minecraft:bucket", 1, 5.2D, "fluid_control"),
+            new Objective("minecraft:flint_and_steel", 1, 5.4D, "portal_ignition"),
+            new Objective("minecraft:diamond_pickaxe", 1, 8.5D, "diamond_mining"),
+            new Objective("minecraft:diamond_chestplate", 1, 6.0D, "advanced_armor"),
+            new Objective("minecraft:blaze_powder", 6, 7.2D, "nether_progress"),
+            new Objective("minecraft:ender_eye", 12, 10.0D, "stronghold_search"),
+            new Objective("minecraft:bow", 1, 4.0D, "ranged_combat"),
+            new Objective("minecraft:arrow", 32, 3.8D, "ranged_ammunition")
+    );
+
     private MinecraftCompletionPlanner() {
     }
 
-    public static String nextCraftingTarget(ServerPlayer actor, boolean hasCraftingTable) {
-        if (actor == null) return null;
+    public static ObjectivePlan selectObjective(
+            ServerPlayer actor,
+            MinecraftKnowledgeBase knowledge,
+            boolean hasCraftingTable
+    ) {
+        if (actor == null || knowledge == null || knowledge.recipeCount() == 0) return null;
+        Map<String, Integer> inventory = inventoryCounts(actor);
+        ObjectivePlan best = null;
+        double bestUtility = Double.NEGATIVE_INFINITY;
 
-        int planks = count(actor, Items.OAK_PLANKS)
-                + count(actor, Items.SPRUCE_PLANKS)
-                + count(actor, Items.BIRCH_PLANKS)
-                + count(actor, Items.JUNGLE_PLANKS)
-                + count(actor, Items.ACACIA_PLANKS)
-                + count(actor, Items.DARK_OAK_PLANKS)
-                + count(actor, Items.MANGROVE_PLANKS)
-                + count(actor, Items.CHERRY_PLANKS)
-                + count(actor, Items.BAMBOO_PLANKS);
-        int sticks = count(actor, Items.STICK);
-        int cobblestone = count(actor, Items.COBBLESTONE);
-        int iron = count(actor, Items.IRON_INGOT);
-        int diamonds = count(actor, Items.DIAMOND);
-
-        boolean hasTableItem = count(actor, Items.CRAFTING_TABLE) > 0;
-        if (!hasCraftingTable) {
-            if (hasTableItem) return "";
-            return planks >= 4 ? id(Items.CRAFTING_TABLE) : id(Items.OAK_PLANKS);
+        for (Objective objective : CAPABILITY_OBJECTIVES) {
+            if (isSatisfied(actor, objective)) continue;
+            MinecraftKnowledgeBase.DependencyPlan dependencies = knowledge.planDependencies(
+                    objective.itemId(),
+                    objective.count(),
+                    inventory,
+                    8
+            );
+            double rawCost = weightedGatherCost(dependencies.rawRequirements());
+            double recipeCost = dependencies.recipeSteps().size() * 0.14D;
+            double unavailableStationCost = 0.0D;
+            if (!hasCraftingTable && dependencies.recipeSteps().stream()
+                    .anyMatch(step -> step.width() > 2 || step.height() > 2)) {
+                unavailableStationCost = 3.0D;
+            }
+            double utility = objective.utility()
+                    / (1.0D + rawCost * 0.28D + recipeCost + unavailableStationCost);
+            if (dependencies.recipeSteps().isEmpty()
+                    && dependencies.rawRequirements().isEmpty()) {
+                utility *= 0.2D;
+            }
+            if (utility > bestUtility) {
+                bestUtility = utility;
+                best = new ObjectivePlan(objective, dependencies, utility);
+            }
         }
 
-        boolean hasWoodPickaxe = count(actor, Items.WOODEN_PICKAXE) > 0;
-        boolean hasStonePickaxe = hasStoneOrBetterPickaxe(actor);
-        if (!hasWoodPickaxe && !hasStonePickaxe) {
-            if (planks < 3) return id(Items.OAK_PLANKS);
-            if (sticks < 2) return id(Items.STICK);
-            return id(Items.WOODEN_PICKAXE);
-        }
+        return best;
+    }
 
-        if (!hasStonePickaxe) {
-            if (cobblestone < 3) return null;
-            if (sticks < 2) return id(Items.STICK);
-            return id(Items.STONE_PICKAXE);
-        }
+    public static String nextCraftingTarget(
+            ServerPlayer actor,
+            boolean hasCraftingTable,
+            MinecraftKnowledgeBase knowledge
+    ) {
+        ObjectivePlan objective = selectObjective(actor, knowledge, hasCraftingTable);
+        if (objective == null) return null;
 
-        boolean furnacePlaced = hasNearbyBlock(actor, net.minecraft.world.level.block.Blocks.FURNACE, 8);
-        boolean furnaceItem = count(actor, Items.FURNACE) > 0;
-        if (!furnacePlaced && !furnaceItem) {
-            if (cobblestone >= 8) return id(Items.FURNACE);
-            return null;
+        for (MinecraftKnowledgeBase.RecipeStep step : objective.dependencies().recipeSteps()) {
+            if (!"minecraft:crafting".equals(step.type())) continue;
+            if ((step.width() > 2 || step.height() > 2) && !hasCraftingTable) {
+                return null;
+            }
+            return step.outputId();
         }
-        if (!furnacePlaced) return "";
-
-        if (count(actor, Items.IRON_PICKAXE) == 0 && iron >= 3) {
-            return id(Items.IRON_PICKAXE);
-        }
-
-        if (count(actor, Items.IRON_SWORD) == 0 && iron >= 2
-                && count(actor, Items.IRON_PICKAXE) > 0) {
-            return id(Items.IRON_SWORD);
-        }
-
-        if (count(actor, Items.BUCKET) == 0 && iron >= 3
-                && count(actor, Items.IRON_PICKAXE) > 0) {
-            return id(Items.BUCKET);
-        }
-
-        if (count(actor, Items.FLINT_AND_STEEL) == 0
-                && count(actor, Items.FLINT) > 0
-                && iron > 0) {
-            return id(Items.FLINT_AND_STEEL);
-        }
-
-        if (count(actor, Items.DIAMOND_PICKAXE) == 0 && diamonds >= 3) {
-            return id(Items.DIAMOND_PICKAXE);
-        }
-
-        if (count(actor, Items.BLAZE_POWDER) == 0 && count(actor, Items.BLAZE_ROD) > 0) {
-            return id(Items.BLAZE_POWDER);
-        }
-
-        int eyes = count(actor, Items.ENDER_EYE);
-        if (eyes < 12
-                && count(actor, Items.ENDER_PEARL) > 0
-                && count(actor, Items.BLAZE_POWDER) > 0) {
-            return id(Items.ENDER_EYE);
-        }
-
         return null;
     }
 
-    public static Set<String> requiredDropIds(ServerPlayer actor) {
+    public static Set<String> requiredDropIds(
+            ServerPlayer actor,
+            MinecraftKnowledgeBase knowledge
+    ) {
         Set<String> required = new LinkedHashSet<>();
-        if (actor == null) return required;
-
-        int logs = countTagLogs(actor);
-        int planks = countPlanks(actor);
-        if (count(actor, Items.CRAFTING_TABLE) == 0
-                && !hasNearbyBlock(actor, net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, 6)
-                && planks < 4 && logs == 0) {
-            required.add("minecraft:oak_log");
-            required.add("minecraft:spruce_log");
-            required.add("minecraft:birch_log");
-            required.add("minecraft:jungle_log");
-            required.add("minecraft:acacia_log");
-            required.add("minecraft:dark_oak_log");
-            required.add("minecraft:mangrove_log");
-            required.add("minecraft:cherry_log");
+        ObjectivePlan objective = selectObjective(
+                actor,
+                knowledge,
+                hasNearbyBlock(actor, Blocks.CRAFTING_TABLE, 8)
+        );
+        if (objective != null) {
+            required.addAll(objective.dependencies().rawRequirements().keySet());
         }
 
-        if (needsCobblestoneForStoneTools(actor)) {
-            required.add("minecraft:cobblestone");
+        if (actor != null && actor.getFoodData().getFoodLevel() <= 14) {
+            required.add("minecraft:bread");
+            required.add("minecraft:apple");
+            required.add("minecraft:cooked_beef");
+            required.add("minecraft:cooked_porkchop");
+            required.add("minecraft:cooked_mutton");
         }
+        return Set.copyOf(required);
+    }
 
-        boolean hasStonePickaxe = hasStoneOrBetterPickaxe(actor);
-        if (hasStonePickaxe && !hasNearbyBlock(actor, net.minecraft.world.level.block.Blocks.FURNACE, 8)
-                && count(actor, Items.FURNACE) == 0 && count(actor, Items.COBBLESTONE) < 8) {
-            required.add("minecraft:cobblestone");
-        }
+    public static Set<String> requiredDropIds(ServerPlayer actor) {
+        return requiredDropIds(actor, null);
+    }
 
-        if (hasStonePickaxe && count(actor, Items.IRON_PICKAXE) == 0
-                && count(actor, Items.IRON_INGOT) + count(actor, Items.RAW_IRON) < 3) {
-            required.add("minecraft:raw_iron");
-            if (count(actor, Items.RAW_IRON) > 0 && count(actor, Items.COAL) < 2) {
-                required.add("minecraft:coal");
-            }
-        }
-
-        if (count(actor, Items.IRON_PICKAXE) > 0
-                && count(actor, Items.DIAMOND_PICKAXE) == 0
-                && count(actor, Items.DIAMOND) < 3) {
-            required.add("minecraft:diamond");
-        }
-
-        if (count(actor, Items.DIAMOND_PICKAXE) > 0 && count(actor, Items.OBSIDIAN) < 10) {
-            required.add("minecraft:obsidian");
-        }
-
-        if (actor.serverLevel().dimension() == Level.NETHER) {
-            if (count(actor, Items.BLAZE_ROD) < 6) {
-                required.add("minecraft:blaze_rod");
-            }
-            if (count(actor, Items.ENDER_PEARL) < 12) {
-                required.add("minecraft:ender_pearl");
-            }
-        }
-
-        if (count(actor, Items.FLINT_AND_STEEL) == 0 && count(actor, Items.IRON_INGOT) > 0
-                && count(actor, Items.FLINT) == 0) {
-            required.add("minecraft:flint");
-        }
-
-        return required;
+    public static boolean isRequiredPickup(
+            ServerPlayer actor,
+            String itemId,
+            MinecraftKnowledgeBase knowledge
+    ) {
+        if (actor == null || itemId == null || itemId.isBlank()) return false;
+        return requiredDropIds(actor, knowledge).contains(itemId);
     }
 
     public static boolean isRequiredPickup(ServerPlayer actor, String itemId) {
-        if (actor == null || itemId == null || itemId.isBlank()) return false;
-        return requiredDropIds(actor).contains(itemId);
+        return isRequiredPickup(actor, itemId, null);
     }
 
     public static String stage(ServerPlayer actor) {
         if (actor == null) return "inactive";
         if (actor.serverLevel().dimension() == Level.END) return "ender_dragon";
-        if (actor.serverLevel().dimension() == Level.NETHER) {
-            return count(actor, Items.BLAZE_ROD) < 6 || count(actor, Items.ENDER_PEARL) < 12
-                    ? "nether_resources" : "return_to_stronghold";
-        }
-        if (count(actor, Items.ENDER_EYE) > 0) return "find_stronghold";
-        if (count(actor, Items.DIAMOND_PICKAXE) > 0) return "prepare_nether_portal";
-        if (count(actor, Items.IRON_PICKAXE) > 0) return "diamond_mining";
-        if (hasStoneOrBetterPickaxe(actor)) return "iron_age";
-        return "stone_age";
+        if (actor.serverLevel().dimension() == Level.NETHER) return "nether_world_exploration";
+        return "overworld_capability_acquisition";
     }
 
     public static int count(ServerPlayer actor, Item item) {
+        if (actor == null || item == null) return 0;
         int count = 0;
         for (int slot = 0; slot < 36; slot++) {
             ItemStack stack = actor.getInventory().getItem(slot);
@@ -190,49 +160,129 @@ public final class MinecraftCompletionPlanner {
         return count;
     }
 
-    private static int countTagLogs(ServerPlayer actor) {
-        int count = 0;
-        for (int slot = 0; slot < 36; slot++) {
+    private static Map<String, Integer> inventoryCounts(ServerPlayer actor) {
+        Map<String, Integer> result = new HashMap<>();
+        for (int slot = 0; slot < actor.getInventory().getContainerSize(); slot++) {
             ItemStack stack = actor.getInventory().getItem(slot);
-            if (!stack.isEmpty() && stack.is(net.minecraft.tags.ItemTags.LOGS)) count += stack.getCount();
+            if (stack.isEmpty()) continue;
+            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            result.merge(itemId, stack.getCount(), Integer::sum);
         }
-        return count;
+        return result;
     }
 
-    private static int countPlanks(ServerPlayer actor) {
-        int count = 0;
-        for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = actor.getInventory().getItem(slot);
-            if (!stack.isEmpty() && stack.is(net.minecraft.tags.ItemTags.PLANKS)) count += stack.getCount();
+    private static double weightedGatherCost(Map<String, Integer> rawRequirements) {
+        double cost = 0.0D;
+        for (Map.Entry<String, Integer> entry : rawRequirements.entrySet()) {
+            String item = entry.getKey();
+            double unitCost = switch (item) {
+                case "minecraft:oak_log", "minecraft:spruce_log", "minecraft:birch_log",
+                        "minecraft:jungle_log", "minecraft:acacia_log", "minecraft:dark_oak_log",
+                        "minecraft:mangrove_log", "minecraft:cherry_log", "minecraft:bamboo" -> 0.55D;
+                case "minecraft:cobblestone", "minecraft:coal", "minecraft:flint", "minecraft:sand" -> 0.7D;
+                case "minecraft:raw_iron", "minecraft:iron_ingot", "minecraft:copper_ingot" -> 1.4D;
+                case "minecraft:diamond", "minecraft:obsidian" -> 4.2D;
+                case "minecraft:ender_pearl", "minecraft:blaze_rod" -> 5.0D;
+                default -> 1.0D;
+            };
+            cost += entry.getValue() * unitCost;
         }
-        return count;
+        return cost;
     }
 
-    private static boolean needsCobblestoneForStoneTools(ServerPlayer actor) {
-        boolean hasPickaxe = count(actor, Items.WOODEN_PICKAXE) > 0 || hasStoneOrBetterPickaxe(actor);
-        return hasPickaxe && !hasStoneOrBetterPickaxe(actor) && count(actor, Items.COBBLESTONE) < 3;
+    private static boolean isSatisfied(ServerPlayer actor, Objective objective) {
+        String id = objective.itemId();
+        return switch (id) {
+            case "minecraft:crafting_table" -> count(actor, Items.CRAFTING_TABLE) > 0
+                    || hasNearbyBlock(actor, Blocks.CRAFTING_TABLE, 8);
+            case "minecraft:wooden_pickaxe" -> hasPickaxeTier(actor, 1);
+            case "minecraft:stone_pickaxe" -> hasPickaxeTier(actor, 2);
+            case "minecraft:iron_pickaxe" -> hasPickaxeTier(actor, 3);
+            case "minecraft:diamond_pickaxe" -> hasPickaxeTier(actor, 4);
+            case "minecraft:furnace" -> count(actor, Items.FURNACE) > 0
+                    || hasNearbyBlock(actor, Blocks.FURNACE, 8);
+            case "minecraft:bread" -> hasEdibleFood(actor);
+            case "minecraft:torch" -> count(actor, Items.TORCH) >= objective.count();
+            case "minecraft:shield" -> count(actor, Items.SHIELD) > 0;
+            case "minecraft:iron_chestplate" -> hasArmorTier(actor, 2);
+            case "minecraft:diamond_chestplate" -> hasArmorTier(actor, 3);
+            case "minecraft:bucket" -> count(actor, Items.BUCKET) > 0;
+            case "minecraft:flint_and_steel" -> count(actor, Items.FLINT_AND_STEEL) > 0;
+            case "minecraft:blaze_powder" -> count(actor, Items.BLAZE_POWDER) >= objective.count();
+            case "minecraft:ender_eye" -> count(actor, Items.ENDER_EYE) >= objective.count();
+            case "minecraft:bow" -> count(actor, Items.BOW) > 0;
+            case "minecraft:arrow" -> count(actor, Items.ARROW) >= objective.count();
+            default -> countItem(actor, id) >= objective.count();
+        };
     }
 
-    private static boolean hasStoneOrBetterPickaxe(ServerPlayer actor) {
-        return count(actor, Items.STONE_PICKAXE) > 0
-                || count(actor, Items.IRON_PICKAXE) > 0
-                || count(actor, Items.GOLDEN_PICKAXE) > 0
-                || count(actor, Items.DIAMOND_PICKAXE) > 0
+    private static boolean hasPickaxeTier(ServerPlayer actor, int minimumTier) {
+        return count(actor, Items.WOODEN_PICKAXE) > 0 && minimumTier <= 1
+                || count(actor, Items.STONE_PICKAXE) > 0 && minimumTier <= 2
+                || count(actor, Items.IRON_PICKAXE) > 0 && minimumTier <= 3
+                || count(actor, Items.DIAMOND_PICKAXE) > 0 && minimumTier <= 4
                 || count(actor, Items.NETHERITE_PICKAXE) > 0;
     }
 
-    private static boolean hasNearbyBlock(ServerPlayer actor, net.minecraft.world.level.block.Block block, int radius) {
-        net.minecraft.core.BlockPos center = actor.blockPosition();
-        for (net.minecraft.core.BlockPos pos : net.minecraft.core.BlockPos.betweenClosed(
-                center.offset(-radius, -2, -radius),
-                center.offset(radius, 2, radius)
-        )) {
-            if (actor.level().getBlockState(pos).is(block)) return true;
+    private static boolean hasArmorTier(ServerPlayer actor, int minimumTier) {
+        ItemStack chest = actor.getInventory().getArmor(2);
+        if (chest.isEmpty()) return false;
+        if (minimumTier <= 1) return chest.is(Items.LEATHER_CHESTPLATE)
+                || chest.is(Items.CHAINMAIL_CHESTPLATE)
+                || chest.is(Items.IRON_CHESTPLATE)
+                || chest.is(Items.DIAMOND_CHESTPLATE)
+                || chest.is(Items.NETHERITE_CHESTPLATE);
+        if (minimumTier == 2) return chest.is(Items.IRON_CHESTPLATE)
+                || chest.is(Items.DIAMOND_CHESTPLATE)
+                || chest.is(Items.NETHERITE_CHESTPLATE);
+        return chest.is(Items.DIAMOND_CHESTPLATE) || chest.is(Items.NETHERITE_CHESTPLATE);
+    }
+
+    private static boolean hasEdibleFood(ServerPlayer actor) {
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (!stack.isEmpty() && stack.isEdible() && stack.getCount() >= 8) return true;
         }
         return false;
     }
 
-    private static String id(Item item) {
-        return BuiltInRegistries.ITEM.getKey(item).toString();
+    private static int countItem(ServerPlayer actor, String itemId) {
+        int result = 0;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            if (!stack.isEmpty()
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(itemId)) {
+                result += stack.getCount();
+            }
+        }
+        return result;
+    }
+
+    private static boolean hasNearbyBlock(ServerPlayer actor, Block block, int radius) {
+        if (actor == null) return false;
+        BlockPos center = actor.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(
+                center.offset(-radius, -2, -radius),
+                center.offset(radius, 2, radius)
+        )) {
+            BlockState state = actor.level().getBlockState(pos);
+            if (state.is(block)) return true;
+        }
+        return false;
+    }
+
+    public record Objective(
+            String itemId,
+            int count,
+            double utility,
+            String capability
+    ) {
+    }
+
+    public record ObjectivePlan(
+            Objective objective,
+            MinecraftKnowledgeBase.DependencyPlan dependencies,
+            double utilityScore
+    ) {
     }
 }
