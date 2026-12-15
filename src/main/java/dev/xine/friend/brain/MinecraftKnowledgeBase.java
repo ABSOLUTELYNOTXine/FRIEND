@@ -361,7 +361,7 @@ public final class MinecraftKnowledgeBase {
     ) {
     }
 
-    public record EntityFact(String id, String category, boolean summonable, boolean fireImmune) {
+    public record EntityFact(String id, String category, boolean fireImmune) {
     }
 
     public record IngredientFact(List<String> choices) {
