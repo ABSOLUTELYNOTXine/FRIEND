@@ -435,7 +435,6 @@ public final class MinecraftKnowledgeBase {
     private static void addRawRequirement(PlanState state, String itemId, int count) {
         if (count <= 0) return;
         state.rawRequirements.merge(itemId, count, Integer::sum);
-        state.inventory.merge(itemId, count, Integer::sum);
     }
 
     private static void setInventoryCount(PlanState state, String itemId, int count) {
