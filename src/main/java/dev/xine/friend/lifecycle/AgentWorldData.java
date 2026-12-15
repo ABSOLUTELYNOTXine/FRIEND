@@ -21,9 +21,6 @@ public final class AgentWorldData extends SavedData {
     private String skinSource = "";
     private String skinValue = "";
     private String skinSignature = "";
-    private UUID trainingOwnerId;
-    private boolean trainingEnabled = true;
-    private long recordedTrainingSamples;
     private CompoundTag pendingRespawnSnapshot = new CompoundTag();
     private long respawnAtTick = -1L;
     private boolean sleepRuleManaged;
@@ -59,9 +56,6 @@ public final class AgentWorldData extends SavedData {
         data.skinSource = tag.getString("SkinSource");
         data.skinValue = tag.getString("SkinValue");
         data.skinSignature = tag.getString("SkinSignature");
-        data.trainingOwnerId = tag.hasUUID("TrainingOwnerId") ? tag.getUUID("TrainingOwnerId") : null;
-        data.trainingEnabled = !tag.contains("TrainingEnabled") || tag.getBoolean("TrainingEnabled");
-        data.recordedTrainingSamples = Math.max(0L, tag.getLong("RecordedTrainingSamples"));
         data.pendingRespawnSnapshot = tag.contains("PendingRespawnSnapshot")
                 ? tag.getCompound("PendingRespawnSnapshot").copy()
                 : new CompoundTag();
@@ -82,9 +76,6 @@ public final class AgentWorldData extends SavedData {
         tag.putString("SkinSource", this.skinSource);
         tag.putString("SkinValue", this.skinValue);
         tag.putString("SkinSignature", this.skinSignature);
-        if (this.trainingOwnerId != null) tag.putUUID("TrainingOwnerId", this.trainingOwnerId);
-        tag.putBoolean("TrainingEnabled", this.trainingEnabled);
-        tag.putLong("RecordedTrainingSamples", this.recordedTrainingSamples);
         if (!this.pendingRespawnSnapshot.isEmpty()) {
             tag.put("PendingRespawnSnapshot", this.pendingRespawnSnapshot.copy());
         }
@@ -129,56 +120,6 @@ public final class AgentWorldData extends SavedData {
         this.respawnAtTick = -1L;
         this.setDirty();
         return snapshot;
-    }
-
-    public UUID getTrainingOwnerId() {
-        return this.trainingOwnerId;
-    }
-
-    public boolean isTrainingOwner(UUID playerId) {
-        return this.trainingOwnerId != null && this.trainingOwnerId.equals(playerId);
-    }
-
-    public void setTrainingOwner(UUID playerId) {
-        if (this.trainingOwnerId == null && playerId != null) {
-            this.trainingOwnerId = playerId;
-            this.setDirty();
-        }
-    }
-
-    public void assignTrainingOwner(UUID playerId) {
-        if (playerId == null || playerId.equals(this.trainingOwnerId)) return;
-        this.trainingOwnerId = playerId;
-        this.setDirty();
-    }
-
-    public boolean isTrainingEnabled() {
-        return this.trainingEnabled;
-    }
-
-    public boolean isDemonstrationActive(MinecraftServer server) {
-        return this.trainingEnabled
-                && this.trainingOwnerId != null
-                && server != null
-                && server.getPlayerList().getPlayer(this.trainingOwnerId) != null;
-    }
-
-    public void setTrainingEnabled(boolean enabled) {
-        if (this.trainingEnabled != enabled) {
-            this.trainingEnabled = enabled;
-            this.setDirty();
-        }
-    }
-
-    public long getRecordedTrainingSamples() {
-        return this.recordedTrainingSamples;
-    }
-
-    public void recordTrainingSample() {
-        this.recordedTrainingSamples++;
-        if (this.recordedTrainingSamples % 25L == 0L) {
-            this.setDirty();
-        }
     }
 
     public UUID getAgentId() {
