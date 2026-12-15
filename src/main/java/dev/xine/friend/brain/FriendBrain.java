@@ -8,7 +8,6 @@ import dev.xine.friend.motor.ReactionKind;
 import dev.xine.friend.motor.ReactionScheduler;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
 
@@ -618,115 +617,8 @@ public final class FriendBrain {
         }
     }
 
-    public void learnFromHuman(
-            MinecraftPerception.CaptureResult perception,
-            ServerPlayer demonstrator,
-            HumanActionPacket sample
-    ) {
-    }
-
-    public void learnFromHuman(
-            MinecraftPerception.CaptureResult perception,
-            ServerPlayer demonstrator,
-            HumanActionPacket sample,
-            List<String> events
-    ) {
-    }
-
-    public void recordDemonstratedBlockBreak(
-            String blockId,
-            net.minecraft.world.level.block.state.BlockState state,
-            long tick,
-            net.minecraft.core.BlockPos pos,
-            ServerPlayer player
-    ) {
-        this.worldSkillMemory.recordBlockBreak(blockId, state, tick, pos, player);
-    }
-
-    public void recordDemonstratedBlockPlace(String blockId, String itemId, long tick, int x, int y, int z) {
-        this.worldSkillMemory.recordBlockPlace(blockId, itemId, tick, x, y, z);
-    }
-
-    public void recordDemonstratedCraft(
-            String outputId,
-            int outputCount,
-            java.util.Map<String, Integer> ingredients,
-            int gridSize,
-            long tick
-    ) {
-        this.worldSkillMemory.recordCraft(outputId, outputCount, ingredients, gridSize, tick);
-    }
-
-    public void recordDemonstratedSmelt(String outputId, int count, long tick) {
-        this.worldSkillMemory.recordSmelt(outputId, count, tick);
-    }
-
-    public void recordDemonstratedPickup(String itemId, int count, long tick, int x, int y, int z) {
-        this.worldSkillMemory.recordPickup(itemId, count, tick, x, y, z);
-    }
-
     public String worldSkillSummary() {
         return this.worldSkillMemory.summary();
-    }
-
-    public String latestTrainingExampleJson() {
-        return "{}";
-    }
-
-    public boolean externalPolicyLoaded() {
-        return false;
-    }
-
-    public int externalPolicyHash() {
-        return 0;
-    }
-
-    public boolean loadExternalBehaviorWeights(byte[] bytes) {
-        return false;
-    }
-
-    public long learnedDemonstrationCount() {
-        return 0L;
-    }
-
-    public long learnedGameplaySampleCount() {
-        return 0L;
-    }
-
-    public long learnedInventorySampleCount() {
-        return 0L;
-    }
-
-    public long learnedHotbarSampleCount() {
-        return 0L;
-    }
-
-    public long learnedHotbarSwitchSampleCount() {
-        return 0L;
-    }
-
-    public float learnedTrainingLoss() {
-        return 0.0F;
-    }
-
-    public long learnedTemporalActionSamples() {
-        return 0L;
-    }
-
-    public long learnedTemporalGameplaySamples() {
-        return 0L;
-    }
-
-    public long learnedTemporalTransitionSamples() {
-        return 0L;
-    }
-
-    public float learnedTemporalActionLoss() {
-        return 0.0F;
-    }
-
-    public float learnedTemporalPredictionLoss() {
-        return 0.0F;
     }
 
     public void reportDamage(
