@@ -33,10 +33,12 @@ public final class StructureKnowledge {
     private static final int MAX_SCANNED_CHUNKS = 512;
     private static final long STRUCTURE_SEARCH_INTERVAL = 1200L;
     private static final long CHEST_SCAN_INTERVAL = 20L;
-    private static final TagKey<Structure> NETHER_FORTRESSES = TagKey.create(
-            Registries.STRUCTURE,
-            new ResourceLocation("friend", "nether_fortresses")
-    );
+    private static TagKey<Structure> netherFortressTag() {
+        return TagKey.create(
+                Registries.STRUCTURE,
+                new ResourceLocation("friend", "nether_fortresses")
+        );
+    }
     private final Map<String, KnownStructure> structures = new LinkedHashMap<>();
     private final Map<String, KnownChest> chests = new LinkedHashMap<>();
     private final Set<String> scannedChunks = new LinkedHashSet<>();
@@ -58,7 +60,7 @@ public final class StructureKnowledge {
 
         if (level.dimension() == Level.NETHER && !this.structures.containsKey("nether_fortress")) {
             BlockPos found = level.findNearestMapStructure(
-                    NETHER_FORTRESSES,
+                    netherFortressTag(),
                     actor.blockPosition(),
                     100,
                     false
