@@ -380,9 +380,9 @@ public final class FriendPlayer extends ServerPlayer {
             } else {
                 this.playerMotor.clearLookTarget(this.getYHeadRot());
             }
-            if (brainOutput.hasMovementTarget()) {
-                this.playerMotor.setMovementTarget(
-                        brainOutput.movementYaw(),
+            if (brainOutput.hasBodyYawTarget()) {
+                this.playerMotor.setBodyYawTarget(
+                        brainOutput.bodyYawTarget(),
                         "ESCAPE".equals(brainOutput.activeGoal())
                 );
             }
