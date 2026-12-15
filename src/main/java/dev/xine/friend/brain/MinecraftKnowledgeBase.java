@@ -338,7 +338,8 @@ public final class MinecraftKnowledgeBase {
                             maximumDepth,
                             depth + 1,
                             nextPath,
-                            candidateState
+                            candidateState,
+                            recipeGraph
                     );
                     if (alternative == null) {
                         recipePossible = false;
