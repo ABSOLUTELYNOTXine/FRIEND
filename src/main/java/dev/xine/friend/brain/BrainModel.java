@@ -948,18 +948,49 @@ record MotorCommand(
         UUID focusEntityId,
         String description,
         boolean hasMovementTarget,
-        float movementYaw
+        float movementYaw,
+        boolean hasBodyYawTarget,
+        float bodyYawTarget
 ) {
+    MotorCommand(
+            float forward,
+            float strafe,
+            boolean jump,
+            boolean sneak,
+            boolean sprint,
+            boolean hasLookTarget,
+            float lookYaw,
+            float lookPitch,
+            UUID focusEntityId,
+            String description,
+            boolean hasMovementTarget,
+            float movementYaw
+    ) {
+        this(forward, strafe, jump, sneak, sprint, hasLookTarget, lookYaw, lookPitch,
+                focusEntityId, description, hasMovementTarget, movementYaw,
+                hasMovementTarget, movementYaw);
+    }
+
     MotorCommand {
         forward = clamp(forward);
         strafe = clamp(strafe);
         lookPitch = Math.max(-90.0F, Math.min(90.0F, lookPitch));
+        bodyYawTarget = dev.xine.friend.motor.AngularMotionController.wrapDegrees(bodyYawTarget);
         description = description == null ? "" : description;
+    }
+
+    static MotorCommand aimAt(float yaw, float pitch, String description) {
+        return new MotorCommand(
+                0.0F, 0.0F, false, false, false,
+                true, yaw, pitch, null, description,
+                false, 0.0F, true, yaw
+        );
     }
 
     static MotorCommand idle(String description) {
         return new MotorCommand(0.0F, 0.0F, false, false, false,
-                false, 0.0F, 0.0F, null, description, false, 0.0F);
+                false, 0.0F, 0.0F, null, description, false, 0.0F,
+                false, 0.0F);
     }
 
     private static float clamp(float value) {
