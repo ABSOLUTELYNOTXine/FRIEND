@@ -3,6 +3,7 @@ package dev.xine.friend.brain;
 import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -50,6 +51,8 @@ public final class HumanBehaviorModel {
     private long hotbarSwitchSamples;
     private float lastLoss;
     private float averageLoss;
+    private float smoothedLookYawDelta;
+    private float smoothedLookPitchDelta;
     private boolean externalWeightsLoaded;
     private int externalWeightsHash;
     private float[] latestInput;
@@ -236,42 +239,64 @@ public final class HumanBehaviorModel {
             return command;
         }
 
+        MotorCommand baseCommand = command;
         if (this.temporalPolicy.isReady()) {
-            return this.temporalPolicy.applyLearnedControl(command, frame, actor);
+            baseCommand = this.temporalPolicy.applyLearnedControl(command, frame, actor);
         }
 
         if (!this.externalWeightsLoaded
                 && this.gameplaySamples < MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE) {
-            return command;
+            return baseCommand;
         }
 
         float[] prediction = this.predict(frame, actor);
-        float blend = 0.18F;
-        boolean hasMovementTarget = command.hasMovementTarget();
+        float blend = 0.10F;
+        boolean hasMovementTarget = baseCommand.hasMovementTarget();
 
-        float forward = command.forward();
-        float strafe = command.strafe();
-        boolean jump = command.jump();
-        boolean sneak = command.sneak();
-        boolean sprint = command.sprint();
+        float forward = baseCommand.forward();
+        float strafe = baseCommand.strafe();
+        boolean jump = baseCommand.jump();
+        boolean sneak = baseCommand.sneak();
+        boolean sprint = baseCommand.sprint();
 
         if (hasMovementTarget) {
-            forward = clamp(command.forward() * (1.0F - blend) + prediction[0] * blend, -1.0F, 1.0F);
-            if (command.forward() > 0.0F) {
-                forward = Math.max(0.0F, forward);
-            } else if (command.forward() < 0.0F) {
-                forward = Math.min(0.0F, forward);
-            } else {
-                forward = 0.0F;
-            }
-            strafe = command.strafe();
-            jump = jump || (frame.self().onGround() && prediction[2] > 0.35F);
-            sneak = command.sneak();
-            sprint = command.sprint()
-                    || (hasMovementTarget
-                    && forward > 0.05F
-                    && !sneak
-                    && prediction[4] > 0.35F);
+            forward = blendAxis(baseCommand.forward(), prediction[0], blend);
+            strafe = blendAxis(baseCommand.strafe(), prediction[1], blend);
+            boolean frontObstacle = frame.blocks().stream().anyMatch(block ->
+                    block.centerRay() && block.hit() && block.solid() && block.distance() <= 2.4D
+            );
+            jump = jump || (frame.self().onGround() && frontObstacle && prediction[2] > 0.72F);
+            sprint = sprint || (forward > 0.05F && !sneak && prediction[4] > 0.78F);
+        }
+
+        boolean canBlendLearnedGaze = !baseCommand.hasLookTarget()
+                || (hasMovementTarget && baseCommand.focusEntityId() == null);
+        float lookYaw = baseCommand.lookYaw();
+        float lookPitch = baseCommand.lookPitch();
+        boolean hasLookTarget = baseCommand.hasLookTarget();
+        if (canBlendLearnedGaze) {
+            float desiredYawDelta = clamp(prediction[11] * 90.0F * blend, -5.0F, 5.0F);
+            float desiredPitchDelta = clamp(prediction[12] * 45.0F * blend, -2.5F, 2.5F);
+            this.smoothedLookYawDelta = Mth.clamp(
+                    this.smoothedLookYawDelta * 0.76F + desiredYawDelta * 0.24F,
+                    -1.5F,
+                    1.5F
+            );
+            this.smoothedLookPitchDelta = Mth.clamp(
+                    this.smoothedLookPitchDelta * 0.76F + desiredPitchDelta * 0.24F,
+                    -0.75F,
+                    0.75F
+            );
+            float baseYaw = hasLookTarget ? baseCommand.lookYaw() : actor.getYHeadRot();
+            float basePitch = hasLookTarget ? baseCommand.lookPitch() : actor.getXRot();
+            lookYaw = Mth.wrapDegrees(baseYaw + this.smoothedLookYawDelta);
+            lookPitch = Mth.clamp(basePitch + this.smoothedLookPitchDelta, -80.0F, 80.0F);
+            hasLookTarget = hasLookTarget
+                    || Math.abs(this.smoothedLookYawDelta) > 0.05F
+                    || Math.abs(this.smoothedLookPitchDelta) > 0.05F;
+        } else {
+            this.smoothedLookYawDelta *= 0.65F;
+            this.smoothedLookPitchDelta *= 0.65F;
         }
 
         return new MotorCommand(
@@ -280,16 +305,23 @@ public final class HumanBehaviorModel {
                 jump,
                 sneak,
                 sprint,
-                command.hasLookTarget(),
-                command.lookYaw(),
-                command.lookPitch(),
-                command.focusEntityId(),
-                command.description(),
+                hasLookTarget,
+                lookYaw,
+                lookPitch,
+                baseCommand.focusEntityId(),
+                baseCommand.description() + " [256x256 motor policy]",
                 hasMovementTarget,
-                command.movementYaw(),
-                command.hasBodyYawTarget(),
-                command.bodyYawTarget()
+                baseCommand.movementYaw(),
+                baseCommand.hasBodyYawTarget(),
+                baseCommand.bodyYawTarget()
         );
+    }
+
+    private static float blendAxis(float requested, float prediction, float blend) {
+        float result = clamp(requested * (1.0F - blend) + prediction * blend, -1.0F, 1.0F);
+        if (requested > 0.0F) return Math.max(0.0F, result);
+        if (requested < 0.0F) return Math.min(0.0F, result);
+        return 0.0F;
     }
 
     public long trainingSamples() {
@@ -354,6 +386,8 @@ public final class HumanBehaviorModel {
         tag.putLong("HotbarSwitchSamples", this.hotbarSwitchSamples);
         tag.putFloat("LastLoss", this.lastLoss);
         tag.putFloat("AverageLoss", this.averageLoss);
+        tag.putFloat("SmoothedLookYawDelta", this.smoothedLookYawDelta);
+        tag.putFloat("SmoothedLookPitchDelta", this.smoothedLookPitchDelta);
         tag.putBoolean("ExternalWeightsLoaded", this.externalWeightsLoaded);
         tag.putInt("ExternalWeightsHash", this.externalWeightsHash);
         tag.putByteArray("Weights", this.packWeights());
@@ -387,6 +421,8 @@ public final class HumanBehaviorModel {
         this.hotbarSwitchSamples = Math.max(0L, tag.getLong("HotbarSwitchSamples"));
         this.lastLoss = finiteOrZero(tag.getFloat("LastLoss"));
         this.averageLoss = finiteOrZero(tag.getFloat("AverageLoss"));
+        this.smoothedLookYawDelta = clamp(tag.getFloat("SmoothedLookYawDelta"), -1.5F, 1.5F);
+        this.smoothedLookPitchDelta = clamp(tag.getFloat("SmoothedLookPitchDelta"), -0.75F, 0.75F);
         this.externalWeightsLoaded = tag.getBoolean("ExternalWeightsLoaded");
         this.externalWeightsHash = tag.getInt("ExternalWeightsHash");
         this.replay.clear();
