@@ -420,6 +420,10 @@ public final class FriendPlayer extends ServerPlayer {
             this.jumpWasPressed = input.jump();
 
             super.aiStep();
+            this.setYRot(output.bodyYaw());
+            this.setYBodyRot(output.bodyYaw());
+            this.setYHeadRot(output.cameraYaw());
+            this.setXRot(output.pitch());
             this.applyLearnedActions(input, serverLevel);
 
             if (sprintAllowed && PlayerMotor.isSprintInputAllowed(
