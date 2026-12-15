@@ -1,71 +1,62 @@
 # FRIEND
 
-FRIEND is a Forge 1.20.1 / Java 17 project for an autonomous player-shaped presence in a Minecraft world. Its identity is a stable random nickname, and its appearance can be loaded from a public Mojang profile with the default Steve texture as a fallback.
+FRIEND is an autonomous, player-shaped Minecraft agent for Forge 1.20.1 / Java 17. It uses a real server-side ServerPlayer body. The goal is an agent that perceives a bounded part of the world, maintains an internal state, remembers outcomes, chooses its own objectives and learns from the consequences of its own actions.
 
-The goal is not to make another mob that stares at the nearest player. FRIEND should perceive part of the world, remember what it has actually observed, choose its own activities, and express decisions through ordinary Minecraft movement and actions.
+## Starts with knowledge
 
-## Current implementation
+FRIEND does not need the owner to demonstrate how to play.
 
-- The brain is organized into interacting embodied, memory, attention, motivation, working-space, executive, learning and motor systems. See [Brain architecture](docs/BRAIN_ARCHITECTURE.md).
-- A persistent self-model tracks health, hunger, injury, fall risk, movement capacity and inventory capability.
-- A global cognitive workspace lets salient threats, needs, novelty, obstacles, memories, intentions and prediction errors compete for a bounded broadcast.
-- An online actor-critic learns from the agent's own action/outcome transitions, while a cerebellar forward model learns the predicted physical consequences of issued motor commands.
-- Neuromodulator-like signals track reward prediction error, surprise/arousal, uncertainty/attention and patience-related state.
-- A runtime Minecraft 1.20.1 knowledge index reads item, block, entity, biome and structure registries plus bidirectional recipe/ingredient relations from the currently loaded datapacks.
-- Known chest locations and structure discoveries are stored as bounded persistent world knowledge.
-- Autonomous chunk loading is limited to a 3×3 area around the agent (at most nine forced chunks), updated as the agent moves.
-- The body is a `ServerPlayer` registered through the server player list, rather than a summonable custom mob.
-- A dedicated embedded serverbound connection is created for the fake player. The mod explicitly ticks its packet listener on the server tick because the embedded channel is not in the regular server socket connection list.
-- Outgoing packets to the fake client are discarded after successful send callbacks, avoiding an unconsumed outbound packet queue.
-- The body is kept in survival mode, with flight disabled, gravity enabled, and server-side fall checks enabled.
-- Nicknames are assembled from readable word pairs, for example `MossyFox`, `RiverOtter`, or `CopperMiner`. The name is persisted per world and checked against players currently online.
-- A signed skin texture may be fetched asynchronously from a small pool of public Mojang profile sources. The texture property is cached in world data. If no source resolves or the server has no internet connection, the default Steve skin remains.
-- The source accounts are associated with classic skin uploads from around 2016. Mojang only provides their current profile texture, not an archive of the exact 2016 upload, so an old uploader's present-day skin may be different.
-- The brain uses a small recurrent neural policy: 26 sensory inputs, 24 stateful neurons, recurrent connections, and 8 action-related outputs. Neuron state and the wandering schedule are saved with the brain.
-- The initial neural weights are manually authored engineering priors. This is a recurrent neural controller, not a trained model.
-- During demonstration, the observer captures the human player's exact camera yaw/pitch, position and velocity, inventory, nearby visible entities, 63 directional block/fluid rays, and timestamped world-interaction outcomes. FRIEND remains stationary while an online owner is recording.
-- Looking direction and movement direction are separate. The motor smooths forward/strafe input and rotation.
-- When social and safety goals are quiet, the planner schedules short random walks after variable pauses instead of relying on a rare modulo-tick trigger.
+- At runtime, MinecraftKnowledgeBase indexes the active installation's item, block, entity, biome and structure registries, including registered mod content.
+- It reads the loaded RecipeManager and builds a bidirectional recipe/dependency graph from the actual datapacks.
+- MinecraftCompletionPlanner supplies starting survival priorities: workstation, basic tools, stone tools, furnace, food, lighting, defense, equipment and later progression capabilities.
+- The reaction scheduler starts with bounded human-timing priors for visual acquisition, movement correction, complex decisions and urgent orientation. Attention and cognitive load affect the sampled delay.
+- PlayerMotor starts with separate camera, body and movement control plus gradual acceleration and braking.
 
-## Diagnostics
+See [Starting knowledge and human timing](docs/STARTING_KNOWLEDGE.md).
 
-The server log includes structured FRIEND records:
+## Autonomous learning
 
-- `[FRIEND_SPAWN]` for generated identity, spawn position, game mode, cached skin state, and connection state.
-- `[FRIEND_SKIN]` for public profile lookup, skin application, or fallback.
-- `[FRIEND_DECISION]` when the selected goal, focus, or action description changes.
-- `[FRIEND_TRACE]` periodically with coordinates, velocity, input, grounded state, fall distance, gravity, collision flags, health, and connection listener.
-- `[FRIEND_MOTION_STALLED]` when the brain requests movement but position does not change.
-- `[FRIEND_DAMAGE]` for accepted and rejected damage attempts.
-- `[FRIEND_CONNECTION_ERROR]` if servicing the fake connection throws.
+No player-input recorder, demonstration packet, demonstration-event archive, imitation-training model or external human-policy file is part of the active runtime.
 
-See [Diagnostics](docs/DIAGNOSTICS.md) for what to extract from `logs/latest.log`. The log records chosen goals and action rationales, not a fabricated private monologue.
+Learning begins with the agent's own actions:
 
-## Honest limitations
+- BasalGangliaSystem updates an actor-critic from the agent's own goal/outcome transitions.
+- CerebellarForwardModel receives the motor output after PlayerMotor smoothing, predicts the next physical outcome and learns from the difference between prediction and observation.
+- EpisodicMemory groups actions and outcomes so later decisions can be biased by previously successful or failed experiences.
+- CognitiveWorkspace lets current needs, threats, novelty, memories, intentions and prediction errors compete for limited attention.
 
-A successful Java build does not prove that player registration, damage, gravity, movement, or skin rendering behaves correctly in a real client. Those still need in-game validation. Local obstacle response is not global pathfinding; stairs, doors, water, cliffs, and complicated terrain remain weak points.
+Model state is saved with the agent. This is an engineering cognitive architecture inspired by biological organization, not a claim of proven subjective consciousness.
 
-The recurrent controller is not a general language model. It cannot answer arbitrary questions or hold open-ended conversation. Full inventory use, mining, block placement, crafting, eating, combat, sound perception, and learned human motion are not implemented.
+## Minecraft body and perception
+
+- The body is a ServerPlayer registered through the server player list, not a summonable custom mob.
+- The embedded serverbound connection is ticked explicitly by the server.
+- Survival mode, gravity, collision, fall damage and ordinary player interaction rules remain enabled.
+- The perception system uses self-state, nearby visible entities, inventory context and a bounded 63-ray local view. It is not an omniscient world map.
+- Autonomous chunk retention is bounded to a 3×3 area around the agent.
+
+## Current limits
+
+A registry and recipe database is not the same as understanding every mod's mechanics. The planner has initial survival goals and several grounded executors, but full navigation, safe mining routes, real container-menu operation, autonomous shelter construction, complete combat, Nether/End progression and open-ended conversation are not complete. A successful build does not prove human-like behaviour. Those claims require in-game tests in unfamiliar worlds.
 
 ## Build
 
 Requires JDK 17 and Gradle 8.1.1.
 
-```powershell
+\`\`\`powershell
 gradle --no-daemon build
-```
+\`\`\`
 
-GitHub Actions uses Windows Server 2022, Temurin 17, and Gradle 8.1.1.
+GitHub Actions uses Windows Server 2022, Temurin 17 and Gradle 8.1.1.
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Brain-inspired cognitive architecture](docs/BRAIN_ARCHITECTURE.md)
-- [Cognitive system](docs/COGNITIVE_SYSTEM.md)
-- [Neural policy](docs/NEURAL_POLICY.md)
-- [Human motor](docs/HUMAN_MOTOR.md)
-- [Diagnostics](docs/DIAGNOSTICS.md)
+- [Brain-inspired architecture](docs/BRAIN_ARCHITECTURE.md)
+- [Runtime architecture](docs/ARCHITECTURE.md)
+- [Starting knowledge and human timing](docs/STARTING_KNOWLEDGE.md)
+- [Autonomous learning and motor prediction](docs/NEURAL_POLICY.md)
+- [Human motor and timing](docs/HUMAN_MOTOR.md)
 - [Reaction model](docs/REACTION_MODEL.md)
+- [Diagnostics](docs/DIAGNOSTICS.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Test plan](docs/TEST_PLAN.md)
-- [Decisions](docs/DECISIONS.md)
