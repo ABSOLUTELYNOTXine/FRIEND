@@ -126,7 +126,6 @@ public final class MinecraftKnowledgeBase {
             this.entityTypes.put(key.toString(), new EntityFact(
                     key.toString(),
                     entityType.getCategory().name(),
-                    entityType.isSummonable(),
                     entityType.fireImmune()
             ));
         }
@@ -310,7 +309,6 @@ public final class MinecraftKnowledgeBase {
         EntityFact entity = this.entityTypes.get(subjectId);
         if (entity != null) {
             facts.add(new SemanticFact(subjectId, "ENTITY_CATEGORY", entity.category()));
-            facts.add(new SemanticFact(subjectId, "SUMMONABLE", Boolean.toString(entity.summonable())));
             facts.add(new SemanticFact(subjectId, "FIRE_IMMUNE", Boolean.toString(entity.fireImmune())));
         }
 
