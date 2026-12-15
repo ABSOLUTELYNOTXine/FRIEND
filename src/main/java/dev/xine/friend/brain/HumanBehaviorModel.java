@@ -24,11 +24,12 @@ public final class HumanBehaviorModel {
     private static final int HOTBAR_OUTPUT_START = 13;
     public static final int HOLD_HOTBAR_OUTPUT = 22;
     public static final int INPUT_COUNT = BASE_INPUT_COUNT + 9 * HOTBAR_FEATURES_PER_SLOT;
-    public static final int FIRST_LAYER_COUNT = 64;
-    public static final int SECOND_LAYER_COUNT = 64;
+    public static final int FIRST_LAYER_COUNT = 256;
+    public static final int SECOND_LAYER_COUNT = 256;
+    private static final int LEGACY_LAYER_COUNT = 64;
     public static final int OUTPUT_COUNT = 23;
     public static final long MIN_GAMEPLAY_SAMPLES_FOR_INFLUENCE = 2500L;
-    private static final int REPLAY_CAPACITY = 512;
+    private static final int REPLAY_CAPACITY = 4096;
     private static final float LEARNING_RATE = 0.00045F;
     private static final float MAX_GRADIENT = 1.5F;
 
@@ -345,7 +346,7 @@ public final class HumanBehaviorModel {
 
     public CompoundTag saveState() {
         CompoundTag tag = new CompoundTag();
-        tag.putInt("Version", 2);
+        tag.putInt("Version", 3);
         tag.putLong("TrainingSamples", this.trainingSamples);
         tag.putLong("GameplaySamples", this.gameplaySamples);
         tag.putLong("InventorySamples", this.inventorySamples);
@@ -369,10 +370,12 @@ public final class HumanBehaviorModel {
         byte[] bytes = tag.getByteArray("Weights");
         ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
 
-        if (version == 1 && bytes.length == this.legacyWeightByteCount()) {
-            this.readLegacyWeights(buffer);
-        } else if (version == 2 && bytes.length == this.weightByteCount()) {
+        if (version == 3 && bytes.length == this.weightByteCount()) {
             this.readWeights(buffer);
+        } else if (version == 2 && bytes.length == this.versionTwoWeightByteCount()) {
+            this.readExpandedWeights(buffer, INPUT_COUNT, OUTPUT_COUNT);
+        } else if (version == 1 && bytes.length == this.legacyWeightByteCount()) {
+            this.readExpandedWeights(buffer, BASE_INPUT_COUNT, 13);
         } else {
             return;
         }
@@ -399,20 +402,27 @@ public final class HumanBehaviorModel {
         int outputCount = buffer.getInt();
         long sourceSamples = buffer.getLong();
 
-        if (firstLayerCount != FIRST_LAYER_COUNT || secondLayerCount != SECOND_LAYER_COUNT) {
-            return false;
-        }
-
         if (magic == 0x33424846
                 && inputCount == INPUT_COUNT
+                && firstLayerCount == FIRST_LAYER_COUNT
+                && secondLayerCount == SECOND_LAYER_COUNT
                 && outputCount == OUTPUT_COUNT
                 && buffer.remaining() == this.weightByteCount()) {
             this.readWeights(buffer);
+        } else if (magic == 0x33424846
+                && inputCount == INPUT_COUNT
+                && firstLayerCount == LEGACY_LAYER_COUNT
+                && secondLayerCount == LEGACY_LAYER_COUNT
+                && outputCount == OUTPUT_COUNT
+                && buffer.remaining() == this.versionTwoWeightByteCount()) {
+            this.readExpandedWeights(buffer, INPUT_COUNT, OUTPUT_COUNT);
         } else if (magic == 0x32424846
                 && inputCount == BASE_INPUT_COUNT
+                && firstLayerCount == LEGACY_LAYER_COUNT
+                && secondLayerCount == LEGACY_LAYER_COUNT
                 && outputCount == 13
                 && buffer.remaining() == this.legacyWeightByteCount()) {
-            this.readLegacyWeights(buffer);
+            this.readExpandedWeights(buffer, BASE_INPUT_COUNT, 13);
         } else {
             return false;
         }
@@ -464,8 +474,16 @@ public final class HumanBehaviorModel {
         return new int[]{FIRST_LAYER_COUNT, SECOND_LAYER_COUNT};
     }
 
+    public static long parameterCount() {
+        return (long) FIRST_LAYER_COUNT * INPUT_COUNT + FIRST_LAYER_COUNT
+                + (long) SECOND_LAYER_COUNT * FIRST_LAYER_COUNT + SECOND_LAYER_COUNT
+                + (long) OUTPUT_COUNT * SECOND_LAYER_COUNT + OUTPUT_COUNT;
+    }
+
     public String diagnosticsJson() {
-        return "{\"trainingSamples\":" + this.trainingSamples
+        return "{\"parameters\":" + parameterCount()
+                + ",\"hiddenLayers\":[ " + FIRST_LAYER_COUNT + "," + SECOND_LAYER_COUNT + " ]"
+                + ",\"trainingSamples\":" + this.trainingSamples
                 + ",\"gameplaySamples\":" + this.gameplaySamples
                 + ",\"inventorySamples\":" + this.inventorySamples
                 + ",\"hotbarSamples\":" + this.hotbarSamples
@@ -733,39 +751,82 @@ public final class HumanBehaviorModel {
         for (int i = 0; i < this.outputBias.length; i++) this.outputBias[i] = finiteOrZero(buffer.getFloat());
     }
 
-    private int legacyWeightByteCount() {
-        return (FIRST_LAYER_COUNT * BASE_INPUT_COUNT + FIRST_LAYER_COUNT
-                + SECOND_LAYER_COUNT * FIRST_LAYER_COUNT + SECOND_LAYER_COUNT
-                + 13 * SECOND_LAYER_COUNT + 13) * Float.BYTES;
+    private int versionTwoWeightByteCount() {
+        return (LEGACY_LAYER_COUNT * INPUT_COUNT + LEGACY_LAYER_COUNT
+                + LEGACY_LAYER_COUNT * LEGACY_LAYER_COUNT + LEGACY_LAYER_COUNT
+                + OUTPUT_COUNT * LEGACY_LAYER_COUNT + OUTPUT_COUNT) * Float.BYTES;
     }
 
-    private void readLegacyWeights(ByteBuffer buffer) {
-        for (float[] row : this.firstWeights) {
-            for (int input = 0; input < BASE_INPUT_COUNT; input++) {
-                row[input] = finiteOrZero(buffer.getFloat());
+    private int legacyWeightByteCount() {
+        return (LEGACY_LAYER_COUNT * BASE_INPUT_COUNT + LEGACY_LAYER_COUNT
+                + LEGACY_LAYER_COUNT * LEGACY_LAYER_COUNT + LEGACY_LAYER_COUNT
+                + 13 * LEGACY_LAYER_COUNT + 13) * Float.BYTES;
+    }
+
+    private void readExpandedWeights(ByteBuffer buffer, int legacyInputCount, int legacyOutputCount) {
+        float[][] oldFirstWeights = new float[LEGACY_LAYER_COUNT][legacyInputCount];
+        float[] oldFirstBias = new float[LEGACY_LAYER_COUNT];
+        float[][] oldSecondWeights = new float[LEGACY_LAYER_COUNT][LEGACY_LAYER_COUNT];
+        float[] oldSecondBias = new float[LEGACY_LAYER_COUNT];
+        float[][] oldOutputWeights = new float[legacyOutputCount][LEGACY_LAYER_COUNT];
+        float[] oldOutputBias = new float[legacyOutputCount];
+
+        for (int neuron = 0; neuron < LEGACY_LAYER_COUNT; neuron++) {
+            for (int input = 0; input < legacyInputCount; input++) {
+                oldFirstWeights[neuron][input] = finiteOrZero(buffer.getFloat());
             }
-            for (int input = BASE_INPUT_COUNT; input < INPUT_COUNT; input++) {
-                row[input] = 0.0F;
+        }
+        for (int neuron = 0; neuron < LEGACY_LAYER_COUNT; neuron++) {
+            oldFirstBias[neuron] = finiteOrZero(buffer.getFloat());
+        }
+        for (int neuron = 0; neuron < LEGACY_LAYER_COUNT; neuron++) {
+            for (int source = 0; source < LEGACY_LAYER_COUNT; source++) {
+                oldSecondWeights[neuron][source] = finiteOrZero(buffer.getFloat());
             }
         }
-        for (int i = 0; i < this.firstBias.length; i++) {
-            this.firstBias[i] = finiteOrZero(buffer.getFloat());
+        for (int neuron = 0; neuron < LEGACY_LAYER_COUNT; neuron++) {
+            oldSecondBias[neuron] = finiteOrZero(buffer.getFloat());
         }
-        for (float[] row : this.secondWeights) {
-            for (int i = 0; i < row.length; i++) {
-                row[i] = finiteOrZero(buffer.getFloat());
+        for (int action = 0; action < legacyOutputCount; action++) {
+            for (int source = 0; source < LEGACY_LAYER_COUNT; source++) {
+                oldOutputWeights[action][source] = finiteOrZero(buffer.getFloat());
             }
         }
-        for (int i = 0; i < this.secondBias.length; i++) {
-            this.secondBias[i] = finiteOrZero(buffer.getFloat());
+        for (int action = 0; action < legacyOutputCount; action++) {
+            oldOutputBias[action] = finiteOrZero(buffer.getFloat());
         }
-        for (int action = 0; action < 13; action++) {
-            for (int source = 0; source < SECOND_LAYER_COUNT; source++) {
-                this.outputWeights[action][source] = finiteOrZero(buffer.getFloat());
+
+        for (int neuron = 0; neuron < LEGACY_LAYER_COUNT; neuron++) {
+            System.arraycopy(oldFirstWeights[neuron], 0, this.firstWeights[neuron], 0, legacyInputCount);
+            if (legacyInputCount < INPUT_COUNT) {
+                java.util.Arrays.fill(
+                        this.firstWeights[neuron], legacyInputCount, INPUT_COUNT, 0.0F
+                );
             }
-            this.outputBias[action] = finiteOrZero(buffer.getFloat());
+            this.firstBias[neuron] = oldFirstBias[neuron];
         }
-        for (int action = 13; action < OUTPUT_COUNT; action++) {
+
+        for (int neuron = 0; neuron < LEGACY_LAYER_COUNT; neuron++) {
+            System.arraycopy(
+                    oldSecondWeights[neuron], 0, this.secondWeights[neuron], 0, LEGACY_LAYER_COUNT
+            );
+            java.util.Arrays.fill(
+                    this.secondWeights[neuron], LEGACY_LAYER_COUNT, SECOND_LAYER_COUNT, 0.0F
+            );
+            this.secondBias[neuron] = oldSecondBias[neuron];
+        }
+
+        for (int action = 0; action < legacyOutputCount; action++) {
+            System.arraycopy(
+                    oldOutputWeights[action], 0, this.outputWeights[action], 0, LEGACY_LAYER_COUNT
+            );
+            for (int source = LEGACY_LAYER_COUNT; source < SECOND_LAYER_COUNT; source++) {
+                this.outputWeights[action][source] *= 0.10F;
+            }
+            this.outputBias[action] = oldOutputBias[action];
+        }
+
+        for (int action = legacyOutputCount; action < OUTPUT_COUNT; action++) {
             java.util.Arrays.fill(this.outputWeights[action], 0.0F);
             this.outputBias[action] = 0.0F;
         }
