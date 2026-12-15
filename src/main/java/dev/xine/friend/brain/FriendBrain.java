@@ -37,6 +37,7 @@ public final class FriendBrain {
     private final NeuromodulatorSystem neuromodulators = new NeuromodulatorSystem();
     private final BasalGangliaSystem basalGanglia = new BasalGangliaSystem();
     private final CerebellarForwardModel cerebellum = new CerebellarForwardModel();
+    private final EpisodicMemory episodicMemory = new EpisodicMemory();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -116,6 +117,13 @@ public final class FriendBrain {
                 this.cognitiveWorkspace,
                 previousNeuromodulators
         );
+        this.episodicMemory.observeOutcome(
+                this.lastSelfSnapshot,
+                frame.gameTick(),
+                this.basalGanglia.lastReward(),
+                rewardPredictionError,
+                this.previousActionFailed
+        );
         this.previousActionFailed = false;
         NeuromodulatorSystem.NeuromodulatorState currentNeuromodulators = this.neuromodulators.update(
                 rewardPredictionError,
@@ -178,7 +186,32 @@ public final class FriendBrain {
         float[] actionSelectionState = this.basalGanglia.encodeState(
                 frame, this.lastSelfSnapshot, motivation, this.cognitiveWorkspace, currentNeuromodulators
         );
-        candidate = this.basalGanglia.selectGoal(candidate, this.currentGoal, actionSelectionState);
+        List<EpisodicMemory.Recall> recalledEpisodes =
+                this.episodicMemory.recallSimilar(actionSelectionState, 3);
+        for (EpisodicMemory.Recall recall : recalledEpisodes) {
+            EpisodicMemory.Episode episode = recall.episode();
+            this.cognitiveWorkspace.publish(
+                    CognitiveWorkspace.ContentType.MEMORY_RECALL,
+                    "episode:" + episode.actionTick() + ":" + episode.actionName(),
+                    null,
+                    episode.target(),
+                    recall.similarity(),
+                    0.92D,
+                    episode.success() ? 0.03D : 0.32D,
+                    episode.actionName() + " reward=" + episode.reward()
+                            + " success=" + episode.success() + " " + episode.outcome()
+            );
+        }
+        if (!recalledEpisodes.isEmpty()) {
+            this.cognitiveWorkspace.competeAndBroadcast();
+            actionSelectionState = this.basalGanglia.encodeState(
+                    frame, this.lastSelfSnapshot, motivation, this.cognitiveWorkspace, currentNeuromodulators
+            );
+        }
+        double[] episodicActionBias = this.episodicMemory.actionRewardBias(actionSelectionState);
+        candidate = this.basalGanglia.selectGoal(
+                candidate, this.currentGoal, actionSelectionState, episodicActionBias
+        );
 
         this.lastFrame = frame;
         this.lastMotivation = motivation;
@@ -361,6 +394,17 @@ public final class FriendBrain {
         this.cerebellum.rememberDecision(
                 actionSelectionState,
                 command,
+                this.lastSelfSnapshot,
+                frame.gameTick()
+        );
+        int selectedAction = BasalGangliaSystem.actionIndexFor(
+                this.currentGoal, command, survivalTaskActive
+        );
+        this.episodicMemory.rememberDecision(
+                actionSelectionState,
+                selectedAction,
+                BasalGangliaSystem.actionName(selectedAction),
+                this.currentGoal,
                 this.lastSelfSnapshot,
                 frame.gameTick()
         );
@@ -750,6 +794,7 @@ public final class FriendBrain {
                 .append(",\"neuromodulators\":").append(this.neuromodulators.diagnosticsJson())
                 .append(",\"basalGanglia\":").append(this.basalGanglia.diagnosticsJson())
                 .append(",\"cerebellum\":").append(this.cerebellum.diagnosticsJson())
+                .append(",\"episodicMemory\":").append(this.episodicMemory.diagnosticsJson())
                 .append(",\"self\":{\"position\":[")
                 .append(this.lastFrame.self().position().x()).append(',')
                 .append(this.lastFrame.self().position().y()).append(',')
@@ -1026,6 +1071,7 @@ public final class FriendBrain {
         root.put("Neuromodulators", this.neuromodulators.saveState());
         root.put("BasalGanglia", this.basalGanglia.saveState());
         root.put("Cerebellum", this.cerebellum.saveState());
+        root.put("EpisodicMemory", this.episodicMemory.saveState());
         root.putBoolean("PreviousActionFailed", this.previousActionFailed);
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
@@ -1109,6 +1155,9 @@ public final class FriendBrain {
         }
         if (root.contains("Cerebellum", Tag.TAG_COMPOUND)) {
             this.cerebellum.loadState(root.getCompound("Cerebellum"));
+        }
+        if (root.contains("EpisodicMemory", Tag.TAG_COMPOUND)) {
+            this.episodicMemory.loadState(root.getCompound("EpisodicMemory"));
         }
         this.previousActionFailed = root.getBoolean("PreviousActionFailed");
         this.minecraftKnowledgeBase.reset();
