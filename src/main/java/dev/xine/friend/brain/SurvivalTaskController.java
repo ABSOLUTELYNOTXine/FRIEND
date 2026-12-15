@@ -619,6 +619,11 @@ public final class SurvivalTaskController {
         ));
     }
 
+    static boolean isWithinMiningVerticalWindow(int targetY, int playerY) {
+        int difference = targetY - playerY;
+        return difference >= -8 && difference <= 3;
+    }
+
     private BlockPos findMiningTarget(
             ServerPlayer actor,
             ServerPlayer demonstrator,
@@ -635,11 +640,11 @@ public final class SurvivalTaskController {
         BlockPos best = null;
         double bestScore = Double.POSITIVE_INFINITY;
         for (BlockPos mutable : BlockPos.betweenClosed(
-                center.offset(-10, -3, -10),
+                center.offset(-10, -8, -10),
                 center.offset(10, 3, 10)
         )) {
             BlockPos pos = mutable.immutable();
-            if (pos.getY() < center.getY()) continue;
+            if (!isWithinMiningVerticalWindow(pos.getY(), center.getY())) continue;
             BlockState state = level.getBlockState(pos);
             if (state.isAir() || state.getDestroySpeed(level, pos) < 0.0F) continue;
             String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
