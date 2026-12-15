@@ -659,7 +659,7 @@ private Map<String, Integer> missingRawItemsForCurrentGoals(ServerPlayer actor) 
         return BuiltInRegistries.ITEM.getKey(result.getItem()).toString().equals(target);
     }
 
-    private static String progressionCraftTarget(ServerPlayer actor, boolean hasCraftingTable) {
+    private String progressionCraftTarget(ServerPlayer actor, boolean hasCraftingTable) {
         return progressionCraftTarget(
                 hasCraftingTable,
                 countItem(actor, "minecraft:crafting_table") > 0,
