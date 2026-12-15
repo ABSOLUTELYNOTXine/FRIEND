@@ -401,6 +401,22 @@ public final class FriendBrain {
     ) {
         for (EntityObservation entity : frame.entities()) {
             if (!entity.visible()) continue;
+            List<MinecraftKnowledgeBase.SemanticFact> entityFacts =
+                    this.minecraftKnowledgeBase.factsAbout(entity.typeId());
+            for (int factIndex = 0; factIndex < Math.min(2, entityFacts.size()); factIndex++) {
+                MinecraftKnowledgeBase.SemanticFact fact = entityFacts.get(factIndex);
+                this.cognitiveWorkspace.publish(
+                        CognitiveWorkspace.ContentType.SEMANTIC_KNOWLEDGE,
+                        fact.subject() + ":" + fact.relation() + ":" + fact.object(),
+                        entity.id(),
+                        entity.position(),
+                        0.34D,
+                        0.98D,
+                        0.02D,
+                        fact.relation() + "=" + fact.object()
+                );
+            }
+
             if (entity.kind() == EntityKind.HOSTILE) {
                 double proximity = Math.max(0.0D, 1.0D - entity.distance() / 20.0D);
                 this.cognitiveWorkspace.publish(
@@ -450,6 +466,21 @@ public final class FriendBrain {
                 .min(java.util.Comparator.comparingDouble(BlockObservation::distance))
                 .orElse(null);
         if (nearestObstacle != null) {
+            List<MinecraftKnowledgeBase.SemanticFact> blockFacts =
+                    this.minecraftKnowledgeBase.factsAbout(nearestObstacle.blockId());
+            for (int factIndex = 0; factIndex < Math.min(4, blockFacts.size()); factIndex++) {
+                MinecraftKnowledgeBase.SemanticFact fact = blockFacts.get(factIndex);
+                this.cognitiveWorkspace.publish(
+                        CognitiveWorkspace.ContentType.SEMANTIC_KNOWLEDGE,
+                        fact.subject() + ":" + fact.relation() + ":" + fact.object(),
+                        null,
+                        null,
+                        0.42D,
+                        0.99D,
+                        0.04D,
+                        fact.relation() + "=" + fact.object()
+                );
+            }
             this.cognitiveWorkspace.publish(
                     CognitiveWorkspace.ContentType.OBSTACLE,
                     nearestObstacle.blockId() + ":" + nearestObstacle.packedPosition(),
@@ -492,6 +523,25 @@ public final class FriendBrain {
         }
 
         if (actor != null) {
+            if (!actor.getMainHandItem().isEmpty()) {
+                String heldItemId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                        .getKey(actor.getMainHandItem().getItem()).toString();
+                List<MinecraftKnowledgeBase.SemanticFact> heldItemFacts =
+                        this.minecraftKnowledgeBase.factsAbout(heldItemId);
+                for (int factIndex = 0; factIndex < Math.min(3, heldItemFacts.size()); factIndex++) {
+                    MinecraftKnowledgeBase.SemanticFact fact = heldItemFacts.get(factIndex);
+                    this.cognitiveWorkspace.publish(
+                            CognitiveWorkspace.ContentType.SEMANTIC_KNOWLEDGE,
+                            fact.subject() + ":" + fact.relation() + ":" + fact.object(),
+                            null,
+                            frame.self().position(),
+                            0.38D,
+                            0.98D,
+                            0.02D,
+                            fact.relation() + "=" + fact.object()
+                    );
+                }
+            }
             String stage = MinecraftCompletionPlanner.stage(actor);
             this.cognitiveWorkspace.publish(
                     CognitiveWorkspace.ContentType.TASK_CONTEXT,
