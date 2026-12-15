@@ -119,7 +119,7 @@ public final class FriendBrain {
         this.lastFocus = focus;
         this.lastNewlyObserved = Set.copyOf(newlyObserved);
         this.lastCandidate = candidate;
-        this.lastPlayerReleaseReason = this.updatePlayerEngagement(frame, motivation, neural);
+        this.lastPlayerReleaseReason = this.updatePlayerEngagement(frame, motivation, neural, actor);
 
         boolean waitingForReaction = false;
         if (candidate == null) {
@@ -298,7 +298,9 @@ public final class FriendBrain {
         UUID ownerId = AgentWorldData.get(actor.getServer()).getTrainingOwnerId();
         if (ownerId == null) return null;
         ServerPlayer owner = actor.getServer().getPlayerList().getPlayer(ownerId);
-        return owner != null && owner.serverLevel() == actor.serverLevel() ? owner : null;
+        return owner != null
+                && owner.serverLevel() == actor.serverLevel()
+                && !MinecraftPerception.isIgnoredPlayer(owner) ? owner : null;
     }
 
     public void learnFromHuman(MinecraftPerception.CaptureResult perception, ServerPlayer demonstrator, HumanActionPacket sample) {
@@ -589,7 +591,8 @@ public final class FriendBrain {
     private String updatePlayerEngagement(
             PerceptionFrame frame,
             MotivationState motivation,
-            NeuralPolicy.NeuralDecision neural
+            NeuralPolicy.NeuralDecision neural,
+            ServerPlayer actor
     ) {
         if (this.currentGoal == null
                 || (this.currentGoal.type() != GoalType.APPROACH_PLAYER
@@ -597,6 +600,25 @@ public final class FriendBrain {
                 || this.currentGoal.targetEntityId() == null) {
             this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
             return "not_in_player_interaction";
+        }
+
+        UUID targetPlayerId = this.currentGoal.targetEntityId();
+        if (actor != null && actor.getServer() != null) {
+            ServerPlayer actualPlayer = actor.getServer().getPlayerList().getPlayer(targetPlayerId);
+            if (MinecraftPerception.isIgnoredPlayer(actualPlayer)) {
+                this.currentGoal = null;
+                this.currentPlan = null;
+                this.reactions.clear();
+                this.progressMonitor.reset();
+                this.playerEngagementLastConfirmedTick = Long.MIN_VALUE;
+                this.memory.recordEvent(
+                        frame.gameTick(),
+                        "PLAYER_INTERACTION_RELEASED",
+                        targetPlayerId,
+                        "player_entered_creative_or_spectator_mode"
+                );
+                return "ignored_creative_or_spectator_player";
+            }
         }
 
         EntityObservation target = frame.entities().stream()
