@@ -310,6 +310,7 @@ public final class FriendBrain {
             List<String> events
     ) {
         this.humanBehaviorModel.learn(perception.frame(), demonstrator, sample, events);
+        this.worldSkillMemory.observeDemonstratorFrame(demonstrator, perception.frame());
     }
 
     public void recordDemonstratedBlockBreak(

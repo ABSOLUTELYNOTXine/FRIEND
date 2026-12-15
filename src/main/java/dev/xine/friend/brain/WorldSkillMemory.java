@@ -138,6 +138,7 @@ public final class WorldSkillMemory {
                 yawDifference,
                 pitchDifference,
                 crosshairTarget,
+                !state.getCollisionShape(player.level(), pos).isEmpty(),
                 state.requiresCorrectToolForDrops(),
                 held.getDestroySpeed(state),
                 player.getInventory().selected,
@@ -205,6 +206,102 @@ public final class WorldSkillMemory {
     private void replaceMining(List<MiningExperience> values) {
         this.recentMining.clear();
         this.recentMining.addAll(values);
+    }
+
+    public void observeDemonstratorFrame(ServerPlayer demonstrator, PerceptionFrame frame) {
+        if (demonstrator == null || frame == null
+                || !(demonstrator.level() instanceof ServerLevel)) return;
+
+        List<MiningExperience> values = new ArrayList<>(this.recentMining);
+        boolean changed = false;
+        for (int i = values.size() - 1; i >= 0; i--) {
+            MiningExperience experience = values.get(i);
+            long age = frame.gameTick() - experience.tick();
+            if (age < 1L) continue;
+            if (age > 100L) break;
+            if (!experience.crosshairTarget() || hasKnownPurpose(experience.purpose())) continue;
+
+            if (age <= 8L) {
+                BlockObservation revealed = frame.blocks().stream()
+                        .filter(BlockObservation::centerRay)
+                        .filter(BlockObservation::hit)
+                        .filter(block -> block.packedPosition()
+                                != BlockPos.asLong(experience.x(), experience.y(), experience.z()))
+                        .filter(block -> block.distance() > experience.distance() + 0.2D)
+                        .filter(block -> isResourceBlockId(block.blockId()))
+                        .findFirst()
+                        .orElse(null);
+                if (revealed != null) {
+                    String purpose = "REVEALS_RESOURCE:" + revealed.blockId();
+                    values.set(i, experience.withPurpose(purpose, 0.96F));
+                    this.record("BREAK_INTENT", experience.blockId(), "",
+                            purpose, frame.gameTick(), experience.x(), experience.y(), experience.z());
+                    changed = true;
+                    continue;
+                }
+            }
+
+            if (age >= 2L && experience.blocksMovement()) {
+                double towardX = experience.x() + 0.5D - experience.playerX();
+                double towardZ = experience.z() + 0.5D - experience.playerZ();
+                double blockAlong = Math.sqrt(towardX * towardX + towardZ * towardZ);
+                if (blockAlong > 0.05D) {
+                    double directionX = towardX / blockAlong;
+                    double directionZ = towardZ / blockAlong;
+                    double movedX = demonstrator.getX() - experience.playerX();
+                    double movedZ = demonstrator.getZ() - experience.playerZ();
+                    double forwardProgress = movedX * directionX + movedZ * directionZ;
+                    double lateralProgress = Math.abs(-movedX * directionZ + movedZ * directionX);
+                    double verticalChange = Math.abs(demonstrator.getY() - experience.playerY());
+                    if (infersClearPath(
+                            true, true, blockAlong, forwardProgress, lateralProgress, verticalChange
+                    )) {
+                        values.set(i, experience.withPurpose("CLEAR_PATH", 0.90F));
+                        this.record("BREAK_INTENT", experience.blockId(), "",
+                                "CLEAR_PATH", frame.gameTick(), experience.x(), experience.y(), experience.z());
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if (changed) this.replaceMining(values);
+    }
+
+    static boolean infersClearPath(
+            boolean crosshairTarget,
+            boolean blocksMovement,
+            double blockAlong,
+            double forwardProgress,
+            double lateralProgress,
+            double verticalChange
+    ) {
+        return crosshairTarget
+                && blocksMovement
+                && blockAlong >= 0.35D
+                && blockAlong <= 4.5D
+                && forwardProgress >= blockAlong + 0.65D
+                && lateralProgress <= 1.35D
+                && verticalChange <= 1.6D;
+    }
+
+    static boolean isResourceBlockId(String blockId) {
+        if (blockId == null) return false;
+        String normalized = normalize(blockId);
+        return normalized.endsWith("_ore")
+                || normalized.equals("minecraft:ancient_debris");
+    }
+
+    private static boolean hasKnownPurpose(String purpose) {
+        return purpose != null && !purpose.isBlank() && !purpose.equals("UNKNOWN");
+    }
+
+    private static boolean hasPurposePrefix(String purpose, String prefix) {
+        if (!hasKnownPurpose(purpose) || prefix == null) return false;
+        for (String token : purpose.split("\\|")) {
+            if (token.startsWith(prefix)) return true;
+        }
+        return false;
     }
 
     public void recordBlockPlace(String blockId, String itemId, long tick, int x, int y, int z) {
@@ -335,7 +432,7 @@ public final class WorldSkillMemory {
 
         for (MiningExperience experience : this.recentMining) {
             if (experience.dropItem().equals(itemId)
-                    && !experience.purpose().equals("UNKNOWN")
+                    && hasKnownPurpose(experience.purpose())
                     && countItem(actor, itemId) < 16) {
                 return true;
             }
@@ -348,6 +445,23 @@ public final class WorldSkillMemory {
             if (required != null && countItem(actor, itemId) < required) return true;
         }
         return false;
+    }
+
+    private List<String> learnedResourceTargets() {
+        java.util.Set<String> targets = new java.util.HashSet<>();
+        for (MiningExperience experience : this.recentMining) {
+            if (!experience.crosshairTarget()) continue;
+            if (isResourceBlockId(experience.blockId()) && !experience.dropItem().isBlank()) {
+                targets.add(experience.blockId());
+            }
+            for (String token : experience.purpose().split("\\|")) {
+                if (token.startsWith("REVEALS_RESOURCE:")) {
+                    String target = token.substring("REVEALS_RESOURCE:".length());
+                    if (isResourceBlockId(target)) targets.add(target);
+                }
+            }
+        }
+        return targets.stream().sorted().toList();
     }
 
     public List<String> miningTargetsForCurrentNeeds(ServerPlayer actor) {
@@ -424,24 +538,24 @@ public final class WorldSkillMemory {
             );
         }
 
-        if (missingRawItems.isEmpty()) return List.of();
+        if (missingRawItems.isEmpty()) return this.learnedResourceTargets();
 
         Map<String, Integer> supportedBlockCounts = new HashMap<>();
         for (MiningExperience experience : this.recentMining) {
             if (!experience.crosshairTarget()
                     || experience.dropItem().isBlank()
-                    || experience.purpose().equals("UNKNOWN")
+                    || !hasKnownPurpose(experience.purpose())
                     || !missingRawItems.containsKey(experience.dropItem())) {
                 continue;
             }
             supportedBlockCounts.merge(experience.blockId(), 1, Integer::sum);
         }
 
-        return supportedBlockCounts.keySet().stream()
-                .sorted(Comparator.comparingInt(
-                        (String id) -> supportedBlockCounts.getOrDefault(id, 0)
-                ).reversed())
-                .toList();
+        java.util.Set<String> targets = new java.util.HashSet<>(this.learnedResourceTargets());
+        targets.addAll(supportedBlockCounts.keySet());
+        return targets.stream().sorted(Comparator.comparingInt(
+                (String id) -> supportedBlockCounts.getOrDefault(id, 0)
+        ).reversed()).toList();
     }
 
     private void collectMissingIngredients(
@@ -491,7 +605,7 @@ public final class WorldSkillMemory {
         for (MiningExperience experience : this.recentMining) {
             if (!experience.blockId().equals(normalize(blockId))
                     || !experience.crosshairTarget()
-                    || experience.purpose().equals("UNKNOWN")) {
+                    || !hasKnownPurpose(experience.purpose())) {
                 continue;
             }
             double score = experience.purposeConfidence() * 0.15D;
@@ -511,11 +625,19 @@ public final class WorldSkillMemory {
     public String miningContextSummary() {
         long aimed = this.recentMining.stream().filter(MiningExperience::crosshairTarget).count();
         long linkedPurpose = this.recentMining.stream()
-                .filter(experience -> !experience.purpose().equals("UNKNOWN"))
+                .filter(experience -> hasKnownPurpose(experience.purpose()))
+                .count();
+        long clearPath = this.recentMining.stream()
+                .filter(experience -> hasPurposePrefix(experience.purpose(), "CLEAR_PATH"))
+                .count();
+        long revealedResources = this.recentMining.stream()
+                .filter(experience -> hasPurposePrefix(experience.purpose(), "REVEALS_RESOURCE:"))
                 .count();
         return "contexts=" + this.recentMining.size()
                 + " aimed=" + aimed
-                + " purposeLinked=" + linkedPurpose;
+                + " purposeLinked=" + linkedPurpose
+                + " clearPath=" + clearPath
+                + " revealedResources=" + revealedResources;
     }
 
     public String itemForPlacedBlock(String blockId) {
@@ -1080,6 +1202,7 @@ public final class WorldSkillMemory {
             entry.putFloat("YawDifference", experience.yawDifference());
             entry.putFloat("PitchDifference", experience.pitchDifference());
             entry.putBoolean("CrosshairTarget", experience.crosshairTarget());
+            entry.putBoolean("BlocksMovement", experience.blocksMovement());
             entry.putBoolean("RequiresCorrectTool", experience.requiresCorrectTool());
             entry.putFloat("ToolSpeed", experience.toolSpeed());
             entry.putInt("SelectedSlot", experience.selectedSlot());
@@ -1204,6 +1327,7 @@ public final class WorldSkillMemory {
                     entry.getFloat("YawDifference"),
                     entry.getFloat("PitchDifference"),
                     entry.getBoolean("CrosshairTarget"),
+                    entry.getBoolean("BlocksMovement"),
                     entry.getBoolean("RequiresCorrectTool"),
                     entry.getFloat("ToolSpeed"),
                     entry.getInt("SelectedSlot"),
@@ -1285,6 +1409,7 @@ public final class WorldSkillMemory {
             float yawDifference,
             float pitchDifference,
             boolean crosshairTarget,
+            boolean blocksMovement,
             boolean requiresCorrectTool,
             float toolSpeed,
             int selectedSlot,
@@ -1300,17 +1425,20 @@ public final class WorldSkillMemory {
         MiningExperience withDropItem(String itemId) {
             return new MiningExperience(blockId, toolId, tick, x, y, z,
                     playerX, playerY, playerZ, headYaw, pitch, distance,
-                    yawDifference, pitchDifference, crosshairTarget, requiresCorrectTool,
-                    toolSpeed, selectedSlot, dimension, biome, dayTime, blockLight, raining,
-                    itemId, purpose, purposeConfidence);
+                    yawDifference, pitchDifference, crosshairTarget, blocksMovement,
+                    requiresCorrectTool, toolSpeed, selectedSlot, dimension, biome, dayTime,
+                    blockLight, raining, itemId, purpose, purposeConfidence);
         }
 
         MiningExperience withPurpose(String nextPurpose, float confidence) {
+            String merged = purpose == null || purpose.isBlank() || purpose.equals("UNKNOWN")
+                    ? nextPurpose
+                    : purpose.contains(nextPurpose) ? purpose : purpose + "|" + nextPurpose;
             return new MiningExperience(blockId, toolId, tick, x, y, z,
                     playerX, playerY, playerZ, headYaw, pitch, distance,
-                    yawDifference, pitchDifference, crosshairTarget, requiresCorrectTool,
-                    toolSpeed, selectedSlot, dimension, biome, dayTime, blockLight, raining,
-                    dropItem, nextPurpose, confidence);
+                    yawDifference, pitchDifference, crosshairTarget, blocksMovement,
+                    requiresCorrectTool, toolSpeed, selectedSlot, dimension, biome, dayTime,
+                    blockLight, raining, dropItem, merged, Math.max(purposeConfidence, confidence));
         }
     }
 
