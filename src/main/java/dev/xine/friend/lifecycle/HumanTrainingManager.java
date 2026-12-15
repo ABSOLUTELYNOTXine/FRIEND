@@ -123,7 +123,9 @@ public final class HumanTrainingManager {
         try {
             MinecraftPerception.CaptureResult perception = MinecraftPerception.captureDetailed(
                     sender,
-                    sender.serverLevel()
+                    sender.serverLevel(),
+                    sample.yaw(),
+                    sample.pitch()
             );
             long eventStartTick = previousTick == Long.MIN_VALUE ? serverTick - 1L : previousTick;
             List<ExperienceEvent> events = drainEvents(sender.getUUID(), eventStartTick, serverTick);
@@ -193,7 +195,7 @@ public final class HumanTrainingManager {
                 && previous.dimension().equals(current.dimension());
 
         TrainingArchiveRecord record = new TrainingArchiveRecord(
-                2,
+                3,
                 previous.serverTick(),
                 previous.playerName(),
                 previous.perception(),
@@ -224,7 +226,7 @@ public final class HumanTrainingManager {
         List<ExperienceEvent> finalEvents = new ArrayList<>(pending.events());
         finalEvents.addAll(drainEvents(ownerId, pending.serverTick(), Long.MAX_VALUE));
         TrainingArchiveRecord record = new TrainingArchiveRecord(
-                2,
+                3,
                 pending.serverTick(),
                 pending.playerName(),
                 pending.perception(),

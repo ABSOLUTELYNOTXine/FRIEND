@@ -135,6 +135,11 @@ public final class FriendPlayer extends ServerPlayer {
     }
 
     public void applyDeferredMovement(long serverTick) {
+        if (this.isDemonstrationFrozen()) {
+            this.lastDeferredMovementTick = serverTick;
+            this.holdForDemonstration();
+            return;
+        }
         if (this.isRemoved() || !this.isAlive() || this.isPassenger() || this.respawnScheduled
                 || this.lastDeferredMovementTick == serverTick) {
             return;
@@ -349,6 +354,13 @@ public final class FriendPlayer extends ServerPlayer {
             return;
         }
 
+        if (!this.level().isClientSide && this.isDemonstrationFrozen()) {
+            this.holdForDemonstration();
+            super.aiStep();
+            this.setYBodyRot(this.getYRot());
+            return;
+        }
+
         if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
             MinecraftPerception.CaptureResult perception = MinecraftPerception.captureFast(this, serverLevel);
             BrainOutput brainOutput = this.brain.tick(perception.frame(), this);
@@ -420,6 +432,23 @@ public final class FriendPlayer extends ServerPlayer {
         if (!this.level().isClientSide) {
             this.setYBodyRot(this.getYRot());
         }
+    }
+
+    private boolean isDemonstrationFrozen() {
+        MinecraftServer server = this.getServer();
+        return server != null && AgentWorldData.get(server).isDemonstrationActive(server);
+    }
+
+    private void holdForDemonstration() {
+        this.pendingForwardInput = 0.0F;
+        this.pendingStrafeInput = 0.0F;
+        this.zza = 0.0F;
+        this.xxa = 0.0F;
+        this.lastInput = InputFrame.IDLE;
+        this.setSprinting(false);
+        this.setShiftKeyDown(false);
+        Vec3 velocity = this.getDeltaMovement();
+        this.setDeltaMovement(0.0D, this.onGround() ? 0.0D : velocity.y, 0.0D);
     }
 
     private void applyLearnedActions(InputFrame input, ServerLevel level) {

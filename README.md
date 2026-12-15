@@ -15,7 +15,7 @@ The goal is not to make another mob that stares at the nearest player. FRIEND sh
 - The source accounts are associated with classic skin uploads from around 2016. Mojang only provides their current profile texture, not an archive of the exact 2016 upload, so an old uploader's present-day skin may be different.
 - The brain uses a small recurrent neural policy: 26 sensory inputs, 24 stateful neurons, recurrent connections, and 8 action-related outputs. Neuron state and the wandering schedule are saved with the brain.
 - The initial neural weights are manually authored engineering priors. This is a recurrent neural controller, not a trained model.
-- Perception includes visible entities, whether a visible player appears to be looking at FRIEND, health, movement state, weather/time, and a sparse set of visible block rays.
+- During demonstration, the observer captures the human player's exact camera yaw/pitch, position and velocity, inventory, nearby visible entities, 63 directional block/fluid rays, and timestamped world-interaction outcomes. FRIEND remains stationary while an online owner is recording.
 - Looking direction and movement direction are separate. The motor smooths forward/strafe input and rotation.
 - When social and safety goals are quiet, the planner schedules short random walks after variable pauses instead of relying on a rare modulo-tick trigger.
 

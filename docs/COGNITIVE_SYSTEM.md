@@ -41,7 +41,7 @@ A player merely standing somewhere in visual range should not force an approach 
 
 The sensory adapter samples entities within a bounded 38-block region, subject to a directional field of view and line of sight. It records entity identity, type, name, category, position, velocity, approximate distance, whether the observation is peripheral, whether a visible player appears to be looking at the agent, and observation time.
 
-Visible-block sensing casts a small number of rays around the current gaze direction and records only the first collidable hit. This is not a complete map. It cannot infer what lies behind walls or beyond the rays.
+During a human demonstration, block sensing uses a 9-by-7 grid of 63 rays centred on the demonstrator's exact client camera yaw and pitch. Each angular sample records either the first block/fluid hit or a measured miss, plus range, hit face and material properties. It remains a sampled view rather than a pixel-perfect screenshot or a complete map, and cannot infer what lies behind occluders.
 
 ## Memory
 
