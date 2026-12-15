@@ -22,7 +22,7 @@ The recurrent matrices, readout weights, covariance matrices, counters, and hidd
 
 The symbolic planner still provides candidate goals, attention, memory, emergency handling and validation. The previous unconditional survival-script override has been removed. Learned motor commands are applied through PlayerMotor; attack, block mining and item use are executed through vanilla player/game-mode methods and normal reach, tool, collision and item rules.
 
-The older fixed-weight NeuralPolicy still contributes goal/motivation bias. MOTUS is therefore a hybrid cognitive system, not a language model or a claim of machine consciousness. The learned temporal policy is a predictive action model whose behaviour must be evaluated in actual gameplay.
+The older fixed-weight NeuralPolicy still contributes goal/motivation bias. SurvivalTaskController is the grounded skill executor: it composes demonstrated resource/drop links, learned tool preferences, recipe knowledge, and observed construction layouts into validated mining, crafting, station-placement, and building tasks. The learned policy may provide motor preferences, but it cannot issue ungrounded mining or item-use commands. MOTUS is therefore a hybrid cognitive system, not a language model or a claim of machine consciousness. The learned temporal policy is a predictive action model whose behaviour must be evaluated in actual gameplay.
 
 ## Observability and validation
 
