@@ -366,6 +366,31 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void blockBreakIntentInferenceRequiresPassingThroughTheOpenedSpace() {
+        assertTrue(WorldSkillMemory.infersClearPath(
+                true, true, 1.2D, 2.1D, 0.4D, 0.1D
+        ));
+        assertFalse(WorldSkillMemory.infersClearPath(
+                true, true, 1.2D, 0.4D, 0.2D, 0.1D
+        ));
+        assertFalse(WorldSkillMemory.infersClearPath(
+                true, true, 1.2D, 2.1D, 2.0D, 0.1D
+        ));
+        assertFalse(WorldSkillMemory.infersClearPath(
+                true, false, 1.2D, 2.1D, 0.4D, 0.1D
+        ));
+    }
+
+    @Test
+    void openedResourceInferenceRecognizesOreBlocks() {
+        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:iron_ore"));
+        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:deepslate_diamond_ore"));
+        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:ancient_debris"));
+        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:stone"));
+        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:oak_leaves"));
+    }
+
+    @Test
     void itemDropObservationPreservesItemIdentityAndStackCount() {
         UUID id = UUID.randomUUID();
         EntityObservation drop = new EntityObservation(
