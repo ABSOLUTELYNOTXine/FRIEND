@@ -265,8 +265,8 @@ public final class HumanBehaviorModel {
             }
             strafe = command.strafe();
             jump = jump || (frame.self().onGround() && prediction[2] > 0.35F);
-            sneak = sneak || prediction[3] > 0.45F;
-            sprint = sprint || (forward > 0.15F && prediction[4] > 0.35F);
+            sneak = command.sneak();
+            sprint = command.sprint();
         }
 
         return new MotorCommand(

@@ -42,6 +42,12 @@ public final class PlayerMotor {
         this.urgentMovementTarget = urgent;
     }
 
+    public void clearLookTarget(float currentHeadYaw) {
+        this.targetYaw = AngularMotionController.wrapDegrees(currentHeadYaw);
+        this.targetPitch = 0.0F;
+        this.pendingLookTarget = false;
+    }
+
     public void addMouseDelta(float yawDelta, float pitchDelta) {
         this.targetYaw = AngularMotionController.wrapDegrees(this.targetYaw + yawDelta);
         this.targetPitch = Mth.clamp(this.targetPitch + pitchDelta, -90.0F, 90.0F);

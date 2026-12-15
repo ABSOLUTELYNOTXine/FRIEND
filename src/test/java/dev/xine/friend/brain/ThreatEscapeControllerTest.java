@@ -24,7 +24,7 @@ class ThreatEscapeControllerTest {
                 frame(10L, List.of(hostile), List.of()), null
         ).orElseThrow();
 
-        assertEquals(180.0F, decision.heading(), 15.0F);
+        assertEquals(-180.0F, decision.heading(), 1.0F);
         assertEquals(1, decision.threatCount());
     }
 
@@ -52,7 +52,7 @@ class ThreatEscapeControllerTest {
                 frame(31L, List.of(), List.of()), null
         ).orElseThrow();
 
-        assertEquals(180.0F, decision.heading(), 15.0F);
+        assertEquals(-180.0F, decision.heading(), 1.0F);
         assertEquals(0, decision.threatCount());
     }
 

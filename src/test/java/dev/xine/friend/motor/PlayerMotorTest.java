@@ -89,6 +89,25 @@ class PlayerMotorTest {
     }
 
     @Test
+    void clearingLookTargetLevelsCameraWithoutTurningBody() {
+        PlayerMotor motor = new PlayerMotor();
+        motor.setLookTarget(0.0F, 65.0F);
+        PlayerMotor.Output output = motor.tick(0.0F, 0.0F, 0.0F, InputFrame.IDLE, 0.05F);
+        assertTrue(output.pitch() > 0.0F);
+
+        for (int tick = 0; tick < 12; tick++) {
+            motor.clearLookTarget(output.cameraYaw());
+            output = motor.tick(
+                    output.cameraYaw(), output.bodyYaw(), output.pitch(),
+                    InputFrame.IDLE, 0.05F
+            );
+        }
+
+        assertEquals(0.0F, output.pitch(), 0.1F);
+        assertEquals(0.0F, output.bodyYaw(), 0.1F);
+    }
+
+    @Test
     void forwardInputAcceleratesAndBrakesGradually() {
         PlayerMotor motor = new PlayerMotor();
         InputFrame forward = new InputFrame(

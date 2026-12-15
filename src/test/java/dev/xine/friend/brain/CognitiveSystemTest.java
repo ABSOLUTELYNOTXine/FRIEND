@@ -288,7 +288,7 @@ class CognitiveSystemTest {
 
         ThreatEscapeController.Decision decision = controller.update(frame, null).orElseThrow();
 
-        assertEquals(180.0F, decision.heading(), 15.0F);
+        assertEquals(-180.0F, decision.heading(), 1.0F);
         assertEquals(1, decision.threatCount());
     }
 
@@ -444,7 +444,7 @@ class CognitiveSystemTest {
     }
 
     @Test
-    void brainEventuallyActivatesApproachGoalForVisiblePlayer() {
+    void brainDoesNotTrackVisiblePlayerEvenWhenLookedAt() {
         FriendBrain brain = new FriendBrain(93L);
         UUID playerId = UUID.randomUUID();
 
@@ -457,7 +457,9 @@ class CognitiveSystemTest {
             brain.tick(frame(tick, List.of(player)));
         }
 
-        assertEquals("APPROACH_PLAYER", brain.currentGoalName().orElseThrow());
+        assertFalse(brain.currentGoalName().filter(name ->
+                name.equals("APPROACH_PLAYER") || name.equals("SOCIALIZE")
+        ).isPresent());
     }
 
     @Test
@@ -474,7 +476,9 @@ class CognitiveSystemTest {
             brain.tick(frame(tick, List.of(player)));
         }
 
-        assertFalse(brain.currentGoalName().filter("APPROACH_PLAYER"::equals).isPresent());
+        assertFalse(brain.currentGoalName().filter(name ->
+                name.equals("APPROACH_PLAYER") || name.equals("SOCIALIZE")
+        ).isPresent());
     }
 
     @Test
@@ -525,7 +529,9 @@ class CognitiveSystemTest {
         FriendBrain restored = new FriendBrain(999L);
         restored.loadState(saved);
 
-        assertEquals("APPROACH_PLAYER", restored.currentGoalName().orElseThrow());
+        assertFalse(restored.currentGoalName().filter(name ->
+                name.equals("APPROACH_PLAYER") || name.equals("SOCIALIZE")
+        ).isPresent());
         assertTrue(restored.hasRememberedEntity(playerId));
         assertEquals(1, restored.relationship(playerId).orElseThrow().encounters());
         assertTrue(restored.relationship(playerId).orElseThrow().familiarity() > 0.01D);

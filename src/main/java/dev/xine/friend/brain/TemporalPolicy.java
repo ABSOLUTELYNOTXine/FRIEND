@@ -168,12 +168,8 @@ public final class TemporalPolicy {
         boolean jump = command.jump()
                 || (command.hasMovementTarget() && confidence > 0.10F
                 && this.latestActionOutput[2] > 0.65F);
-        boolean sneak = command.sneak()
-                || (command.hasMovementTarget() && confidence > 0.10F
-                && this.latestActionOutput[3] > 0.65F);
-        boolean sprint = command.sprint()
-                || (command.hasMovementTarget() && confidence > 0.10F
-                && this.latestActionOutput[4] > 0.65F);
+        boolean sneak = command.sneak();
+        boolean sprint = command.sprint();
 
         return new MotorCommand(
                 forward,
@@ -192,11 +188,11 @@ public final class TemporalPolicy {
     }
 
     public boolean shouldAttack() {
-        return this.isReady() && this.latestActionOutput[5] > 0.35F;
+        return this.isReady() && this.latestActionOutput[5] > 0.65F;
     }
 
     public boolean shouldUse() {
-        return this.isReady() && this.latestActionOutput[6] > 0.35F;
+        return this.isReady() && this.latestActionOutput[6] > 0.65F;
     }
 
     public int selectedHotbarSlot(int currentSlot) {
