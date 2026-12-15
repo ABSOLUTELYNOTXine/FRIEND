@@ -14,7 +14,6 @@ import net.minecraftforge.fml.common.Mod;
 import java.util.HashMap;
 import java.util.Map;
 
-@Mod.EventBusSubscriber(modid = FriendMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DemonstrationEventRecorder {
     @SubscribeEvent(priority = EventPriority.MONITOR)
     public static void onBlockBreak(BlockEvent.BreakEvent event) {
