@@ -268,6 +268,15 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void miningSearchIncludesVisibleTargetsBelowTheAgentButHasABoundedWindow() {
+        assertTrue(SurvivalTaskController.isWithinMiningVerticalWindow(56, 64));
+        assertTrue(SurvivalTaskController.isWithinMiningVerticalWindow(64, 64));
+        assertTrue(SurvivalTaskController.isWithinMiningVerticalWindow(67, 64));
+        assertFalse(SurvivalTaskController.isWithinMiningVerticalWindow(55, 64));
+        assertFalse(SurvivalTaskController.isWithinMiningVerticalWindow(68, 64));
+    }
+
+    @Test
     void blockBreakIntentInferenceRequiresCrossingTheOpenedBlockSpace() {
         assertTrue(WorldSkillMemory.infersClearPath(
                 true, true, 1.2D, 2.1D, 0.4D, 0.1D
