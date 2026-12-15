@@ -81,6 +81,11 @@ public final class WorldSkillMemory {
     private long agentPlacementFailures;
     private long agentCraftSuccesses;
     private String lastAutocraftOutput = "";
+    private MinecraftKnowledgeBase minecraftKnowledgeBase;
+
+    public void attachMinecraftKnowledge(MinecraftKnowledgeBase knowledgeBase) {
+        this.minecraftKnowledgeBase = knowledgeBase;
+    }
 
     public void recordBlockBreak(
             String blockId,
@@ -449,12 +454,10 @@ public final class WorldSkillMemory {
             return "FOOD_FOR_HUNGER";
         }
 
-        if (MinecraftCompletionPlanner.isRequiredPickup(actor, itemId)) {
-            return "MATERIAL_FOR_CURRENT_MINECRAFT_COMPLETION_STAGE";
-        }
-
-        if (item == Items.ENDER_EYE && countItem(actor, "minecraft:ender_eye") < 12) {
-            return "EYE_OF_ENDER_FOR_STRONGHOLD_SEARCH";
+        if (MinecraftCompletionPlanner.isRequiredPickup(
+                actor, itemId, this.minecraftKnowledgeBase
+        )) {
+            return "MATERIAL_FOR_SELECTED_CAPABILITY_GOAL";
         }
         return "";
     }
@@ -535,41 +538,20 @@ public final class WorldSkillMemory {
     }
 
     public List<String> miningTargetsForCurrentNeeds(ServerPlayer actor) {
-        boolean needsLogs = this.needsLogsForSurvivalProgression(actor);
-        boolean needsCobblestone = this.needsCobblestoneForSurvivalProgression(actor);
-        if (needsLogs || needsCobblestone) {
-            Map<String, Integer> supportedBlockCounts = new HashMap<>();
-            for (MiningExperience experience : this.recentMining) {
-                if (!experience.crosshairTarget() || experience.dropItem().isBlank()) continue;
-                ResourceLocation key = ResourceLocation.tryParse(experience.dropItem());
-                if (key == null) continue;
-                Item item = BuiltInRegistries.ITEM.get(key);
-                boolean usefulDrop = needsLogs
-                        && new ItemStack(item).is(ItemTags.LOGS)
-                        || needsCobblestone && item == Items.COBBLESTONE;
-                if (!usefulDrop) continue;
-                supportedBlockCounts.merge(experience.blockId(), 1, Integer::sum);
-            }
-            if (!supportedBlockCounts.isEmpty()) {
-                return supportedBlockCounts.keySet().stream()
-                        .sorted(Comparator.comparingInt(
-                                (String id) -> supportedBlockCounts.getOrDefault(id, 0)
-                        ).reversed())
-                        .toList();
-            }
-            return List.of();
+        java.util.Set<String> requiredDrops = MinecraftCompletionPlanner.requiredDropIds(
+                actor, this.minecraftKnowledgeBase
+        );
+        if (requiredDrops.isEmpty()) {
+            Map<String, Integer> missingRawItems = this.missingRawItemsForCurrentGoals(actor);
+            if (missingRawItems.isEmpty()) return this.learnedResourceTargets();
+            requiredDrops = missingRawItems.keySet();
         }
-
-        Map<String, Integer> missingRawItems = this.missingRawItemsForCurrentGoals(actor);
-
-        if (missingRawItems.isEmpty()) return this.learnedResourceTargets();
 
         Map<String, Integer> supportedBlockCounts = new HashMap<>();
         for (MiningExperience experience : this.recentMining) {
             if (!experience.crosshairTarget()
                     || experience.dropItem().isBlank()
-                    || !hasKnownPurpose(experience.purpose())
-                    || !missingRawItems.containsKey(experience.dropItem())) {
+                    || !requiredDrops.contains(experience.dropItem())) {
                 continue;
             }
             supportedBlockCounts.merge(experience.blockId(), 1, Integer::sum);
@@ -730,7 +712,9 @@ public final class WorldSkillMemory {
         }
 
         boolean hasCraftingTable = hasNearbyBlock(actor, Blocks.CRAFTING_TABLE, 8);
-        String progressionTarget = MinecraftCompletionPlanner.nextCraftingTarget(actor, hasCraftingTable);
+        String progressionTarget = MinecraftCompletionPlanner.nextCraftingTarget(
+                actor, hasCraftingTable, this.minecraftKnowledgeBase
+        );
         if (progressionTarget == null || progressionTarget.isBlank()) return false;
 
         int gridSize = hasCraftingTable ? 3 : 2;
@@ -943,7 +927,9 @@ public final class WorldSkillMemory {
     }
 
     public boolean needsProgressionDropDiscovery(ServerPlayer actor) {
-        return !MinecraftCompletionPlanner.requiredDropIds(actor).isEmpty();
+        return !MinecraftCompletionPlanner.requiredDropIds(
+                actor, this.minecraftKnowledgeBase
+        ).isEmpty();
     }
 
     public boolean blockDropsNeededForProgression(
@@ -952,7 +938,9 @@ public final class WorldSkillMemory {
             BlockState state,
             BlockPos pos
     ) {
-        java.util.Set<String> requiredDrops = MinecraftCompletionPlanner.requiredDropIds(actor);
+        java.util.Set<String> requiredDrops = MinecraftCompletionPlanner.requiredDropIds(
+                actor, this.minecraftKnowledgeBase
+        );
         if (requiredDrops.isEmpty()) return false;
 
         ItemStack tool = bestToolForDrops(actor, state);
