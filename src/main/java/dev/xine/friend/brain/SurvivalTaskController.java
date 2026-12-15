@@ -145,7 +145,7 @@ public final class SurvivalTaskController {
                 .filter(entity -> entity.itemCount() > 0)
                 .filter(entity -> shouldApproachItemPickup(
                         entity.visible(),
-                        skills.isUsefulPickup(actor, entity.itemId()),
+                        !skills.itemPickupPurpose(actor, entity.itemId()).isBlank(),
                         entity.distance()
                 ))
                 .filter(entity -> this.ignoredPickupId == null || !this.ignoredPickupId.equals(entity.id()))
@@ -176,12 +176,15 @@ public final class SurvivalTaskController {
             return Optional.empty();
         }
 
+        String purpose = skills.itemPickupPurpose(actor, target.itemId());
+        LOGGER.info("[FRIEND_PICKUP] item={} count={} purpose={} distance={} result=selected",
+                target.itemId(), target.itemCount(), purpose, target.distance());
         return Optional.of(this.moveToward(
                 actor, demonstrator, level, skills, frame,
                 target.position().x(),
                 target.position().y(),
                 target.position().z(),
-                "Approaching a useful dropped item: " + target.itemId(),
+                "Collecting " + target.itemId() + " because " + purpose,
                 true
         ));
     }
