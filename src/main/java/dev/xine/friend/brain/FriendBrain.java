@@ -897,7 +897,7 @@ public final class FriendBrain {
                     .append(",\"preferredSide\":").append(this.lastNeuralDecision.preferredSide()).append('}');
         }
 
-        json.append(",\"humanLearning\":").append(this.humanBehaviorModel.diagnosticsJson());
+        json.append(",\"autonomousMotorLearning\":").append(this.cerebellum.diagnosticsJson());
         json.append(",\"escape\":").append(this.escapeController.diagnosticsJson());
         json.append(",\"lastDamage\":{\"tick\":").append(this.lastDamageTick)
                 .append(",\"amount\":").append(this.lastDamageAmount)
