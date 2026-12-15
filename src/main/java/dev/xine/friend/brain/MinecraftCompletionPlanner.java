@@ -41,6 +41,8 @@ public final class MinecraftCompletionPlanner {
             new Objective("minecraft:arrow", 32, 3.8D, "ranged_ammunition")
     );
 
+    private static final Map<java.util.UUID, CachedObjective> OBJECTIVE_CACHE = new HashMap<>();
+
     private MinecraftCompletionPlanner() {
     }
 
@@ -50,6 +52,34 @@ public final class MinecraftCompletionPlanner {
             boolean hasCraftingTable
     ) {
         if (actor == null || knowledge == null || knowledge.recipeCount() == 0) return null;
+        long tick = actor.serverLevel().getGameTime();
+        int inventorySignature = inventorySignature(actor);
+        java.util.UUID actorId = actor.getUUID();
+        CachedObjective cached = OBJECTIVE_CACHE.get(actorId);
+        if (cached != null
+                && cached.tick() == tick
+                && cached.inventorySignature() == inventorySignature
+                && cached.recipeCount() == knowledge.recipeCount()
+                && cached.hasCraftingTable() == hasCraftingTable) {
+            return cached.plan();
+        }
+
+        ObjectivePlan selected = computeObjective(actor, knowledge, hasCraftingTable);
+        OBJECTIVE_CACHE.put(actorId, new CachedObjective(
+                tick, inventorySignature, knowledge.recipeCount(), hasCraftingTable, selected
+        ));
+        if (OBJECTIVE_CACHE.size() > 64) {
+            OBJECTIVE_CACHE.entrySet().removeIf(entry -> tick - entry.getValue().tick() > 2L);
+            if (OBJECTIVE_CACHE.size() > 64) OBJECTIVE_CACHE.clear();
+        }
+        return selected;
+    }
+
+    private static ObjectivePlan computeObjective(
+            ServerPlayer actor,
+            MinecraftKnowledgeBase knowledge,
+            boolean hasCraftingTable
+    ) {
         Map<String, Integer> inventory = inventoryCounts(actor);
         ObjectivePlan best = null;
         double bestUtility = Double.NEGATIVE_INFINITY;
@@ -158,6 +188,26 @@ public final class MinecraftCompletionPlanner {
             if (!stack.isEmpty() && stack.is(item)) count += stack.getCount();
         }
         return count;
+    }
+
+    private static int inventorySignature(ServerPlayer actor) {
+        int hash = 1;
+        for (int slot = 0; slot < actor.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = actor.getInventory().getItem(slot);
+            hash = 31 * hash + (stack.isEmpty() ? 0 : stack.getItem().hashCode());
+            hash = 31 * hash + stack.getCount();
+            hash = 31 * hash + stack.getDamageValue();
+        }
+        return hash;
+    }
+
+    private record CachedObjective(
+            long tick,
+            int inventorySignature,
+            int recipeCount,
+            boolean hasCraftingTable,
+            ObjectivePlan plan
+    ) {
     }
 
     private static Map<String, Integer> inventoryCounts(ServerPlayer actor) {
