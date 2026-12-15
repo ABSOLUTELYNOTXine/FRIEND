@@ -242,7 +242,17 @@ public final class MinecraftKnowledgeBase {
             Map<String, Integer> inventory,
             int maximumDepth
     ) {
-        if (targetItemId == null || targetItemId.isBlank() || targetCount <= 0) {
+        return planDependencies(this.recipesByOutput, targetItemId, targetCount, inventory, maximumDepth);
+    }
+
+    public static DependencyPlan planDependencies(
+            Map<String, List<RecipeFact>> recipeGraph,
+            String targetItemId,
+            int targetCount,
+            Map<String, Integer> inventory,
+            int maximumDepth
+    ) {
+        if (recipeGraph == null || targetItemId == null || targetItemId.isBlank() || targetCount <= 0) {
             return DependencyPlan.empty(targetItemId);
         }
 
@@ -261,7 +271,8 @@ public final class MinecraftKnowledgeBase {
                 Math.max(1, Math.min(12, maximumDepth)),
                 0,
                 new java.util.HashSet<>(),
-                state
+                state,
+                recipeGraph
         );
 
         return new DependencyPlan(
@@ -274,13 +285,14 @@ public final class MinecraftKnowledgeBase {
         );
     }
 
-    private boolean resolveDependency(
+    private static boolean resolveDependency(
             String itemId,
             int requestedCount,
             int maximumDepth,
             int depth,
             java.util.Set<String> activePath,
-            PlanState state
+            PlanState state,
+            Map<String, List<RecipeFact>> recipeGraph
     ) {
         if (requestedCount <= 0) return true;
 
@@ -297,7 +309,7 @@ public final class MinecraftKnowledgeBase {
             return false;
         }
 
-        List<RecipeFact> candidates = this.recipesFor(itemId);
+        List<RecipeFact> candidates = recipeGraph.getOrDefault(itemId, List.of());
         if (candidates.isEmpty()) {
             this.addRawRequirement(state, itemId, missing);
             return false;
@@ -377,12 +389,13 @@ public final class MinecraftKnowledgeBase {
         return bestResolved;
     }
 
-    private AlternativeResolution resolveIngredientAlternative(
+    private static AlternativeResolution resolveIngredientAlternative(
             List<String> choices,
             int maximumDepth,
             int depth,
             java.util.Set<String> activePath,
-            PlanState currentState
+            PlanState currentState,
+            Map<String, List<RecipeFact>> recipeGraph
     ) {
         PlanState bestState = null;
         String bestItem = "";
@@ -399,7 +412,8 @@ public final class MinecraftKnowledgeBase {
                     maximumDepth,
                     depth,
                     activePath,
-                    trial
+                    trial,
+                    recipeGraph
             );
             int nextRaw = trial.rawRequirements.values().stream().mapToInt(Integer::intValue).sum();
             int recipeCount = trial.recipeSteps.size() - currentState.recipeSteps.size();
@@ -417,13 +431,13 @@ public final class MinecraftKnowledgeBase {
                 : new AlternativeResolution(bestItem, bestState, bestResolved);
     }
 
-    private void addRawRequirement(PlanState state, String itemId, int count) {
+    private static void addRawRequirement(PlanState state, String itemId, int count) {
         if (count <= 0) return;
         state.rawRequirements.merge(itemId, count, Integer::sum);
         state.inventory.merge(itemId, count, Integer::sum);
     }
 
-    private void setInventoryCount(PlanState state, String itemId, int count) {
+    private static void setInventoryCount(PlanState state, String itemId, int count) {
         if (count <= 0) state.inventory.remove(itemId);
         else state.inventory.put(itemId, count);
     }
