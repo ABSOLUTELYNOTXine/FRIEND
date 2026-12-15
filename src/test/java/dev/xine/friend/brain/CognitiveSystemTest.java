@@ -974,6 +974,44 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void episodicMemoryGroupsContinuousActionsIntoOneEpisode() {
+        EpisodicMemory memory = new EpisodicMemory();
+        float[] state = new float[BasalGangliaSystem.STATE_SIZE];
+        state[0] = 1.0F;
+        SelfModel.SelfSnapshot before = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0.0D);
+        Goal explore = new Goal(
+                GoalType.EXPLORE,
+                null,
+                new WorldVector(10.0D, 0.0D, 0.0D),
+                12,
+                200L,
+                "continuous exploration"
+        );
+
+        memory.rememberDecision(state, 3, "EXPLORE", explore, before, 20L);
+        memory.observeOutcome(
+                selfSnapshot(new WorldVector(0.5D, 0.0D, 0.0D), 0.1D, 0.0F, 0.0D),
+                21L, 0.1D, 0.2D, false
+        );
+        memory.rememberDecision(state, 3, "EXPLORE", explore,
+                selfSnapshot(new WorldVector(0.5D, 0.0D, 0.0D), 0.1D, 0.0F, 0.0D), 22L);
+
+        assertEquals(0L, memory.size());
+
+        memory.observeOutcome(
+                selfSnapshot(new WorldVector(1.0D, 0.0D, 0.0D), 0.2D, 0.0F, 0.0D),
+                23L, 0.1D, 0.15D, false
+        );
+        memory.rememberDecision(
+                state, 1, "GATHER", null,
+                selfSnapshot(new WorldVector(1.0D, 0.0D, 0.0D), 0.2D, 0.0F, 0.0D), 24L
+        );
+
+        assertEquals(1L, memory.size());
+        assertTrue(memory.recallSimilar(state, 1).get(0).episode().outcome().contains("updates=2"));
+    }
+
+    @Test
     void recipeGraphPlansBackwardThroughIntermediateRecipes() {
         Map<String, List<MinecraftKnowledgeBase.RecipeFact>> graph = new java.util.HashMap<>();
         graph.put("minecraft:oak_planks", List.of(new MinecraftKnowledgeBase.RecipeFact(
@@ -1106,13 +1144,12 @@ class CognitiveSystemTest {
                 before,
                 10L
         );
-        memory.observeOutcome(
-                selfSnapshot(new WorldVector(2.0D, 0.0D, 0.0D), 0.15D, 0.0F, 0.1D),
-                11L,
-                0.7D,
-                0.4D,
-                false
+        SelfModel.SelfSnapshot after = selfSnapshot(
+                new WorldVector(2.0D, 0.0D, 0.0D), 0.15D, 0.0F, 0.1D
         );
+        memory.observeOutcome(after, 11L, 0.7D, 0.4D, false);
+        assertEquals(0L, memory.size());
+        memory.rememberDecision(state, 5, "OBSERVE", null, after, 12L);
 
         List<EpisodicMemory.Recall> recalls = memory.recallSimilar(state, 3);
         assertEquals(1, recalls.size());
