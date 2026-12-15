@@ -36,6 +36,7 @@ public final class FriendBrain {
     private final CognitiveWorkspace cognitiveWorkspace = new CognitiveWorkspace();
     private final NeuromodulatorSystem neuromodulators = new NeuromodulatorSystem();
     private final BasalGangliaSystem basalGanglia = new BasalGangliaSystem();
+    private final CerebellarForwardModel cerebellum = new CerebellarForwardModel();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -90,6 +91,9 @@ public final class FriendBrain {
 
         this.cognitiveWorkspace.beginTick(frame.gameTick());
         this.lastSelfSnapshot = this.selfModel.update(frame, actor);
+        double sensoryPredictionError = this.cerebellum.observeOutcome(
+                this.lastSelfSnapshot, frame.gameTick()
+        );
         Set<UUID> newlyObserved = this.memory.update(frame);
         this.worldMemory.update(frame.blocks(), frame.gameTick());
         if (actor != null && actor.level() instanceof ServerLevel serverLevel) {
@@ -118,11 +122,14 @@ public final class FriendBrain {
                 this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.NOVELTY),
                 Math.max(
                         this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.OBSTACLE),
-                        this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.MEMORY_RECALL)
+                        Math.max(
+                                this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.MEMORY_RECALL),
+                                sensoryPredictionError
+                        )
                 ),
                 this.cognitiveWorkspace.activation(CognitiveWorkspace.ContentType.THREAT)
         );
-        if (Math.abs(rewardPredictionError) > 0.12D) {
+        if (Math.max(Math.abs(rewardPredictionError), sensoryPredictionError) > 0.12D) {
             this.cognitiveWorkspace.publish(
                     CognitiveWorkspace.ContentType.PREDICTION_ERROR,
                     "reward:" + frame.gameTick(),
@@ -132,6 +139,7 @@ public final class FriendBrain {
                     0.92D,
                     Math.abs(rewardPredictionError),
                     "reward_prediction_error=" + rewardPredictionError
+                            + ";motor_prediction_error=" + sensoryPredictionError
             );
             this.cognitiveWorkspace.competeAndBroadcast();
         }
@@ -350,6 +358,12 @@ public final class FriendBrain {
                 0.0F
         );
 
+        this.cerebellum.rememberDecision(
+                actionSelectionState,
+                command,
+                this.lastSelfSnapshot,
+                frame.gameTick()
+        );
         this.basalGanglia.rememberDecision(
                 frame,
                 this.lastSelfSnapshot,
@@ -685,6 +699,7 @@ public final class FriendBrain {
                 .append(",\"cognitiveWorkspace\":").append(this.cognitiveWorkspace.diagnosticsJson())
                 .append(",\"neuromodulators\":").append(this.neuromodulators.diagnosticsJson())
                 .append(",\"basalGanglia\":").append(this.basalGanglia.diagnosticsJson())
+                .append(",\"cerebellum\":").append(this.cerebellum.diagnosticsJson())
                 .append(",\"self\":{\"position\":[")
                 .append(this.lastFrame.self().position().x()).append(',')
                 .append(this.lastFrame.self().position().y()).append(',')
@@ -960,6 +975,7 @@ public final class FriendBrain {
         root.put("CognitiveWorkspace", this.cognitiveWorkspace.saveState());
         root.put("Neuromodulators", this.neuromodulators.saveState());
         root.put("BasalGanglia", this.basalGanglia.saveState());
+        root.put("Cerebellum", this.cerebellum.saveState());
         root.putBoolean("PreviousActionFailed", this.previousActionFailed);
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
@@ -1040,6 +1056,9 @@ public final class FriendBrain {
         }
         if (root.contains("BasalGanglia", Tag.TAG_COMPOUND)) {
             this.basalGanglia.loadState(root.getCompound("BasalGanglia"));
+        }
+        if (root.contains("Cerebellum", Tag.TAG_COMPOUND)) {
+            this.cerebellum.loadState(root.getCompound("Cerebellum"));
         }
         this.previousActionFailed = root.getBoolean("PreviousActionFailed");
         this.minecraftKnowledgeBase.reset();
