@@ -103,6 +103,21 @@ public final class MinecraftKnowledgeBase {
         this.recipesByOutput.replaceAll((id, facts) -> List.copyOf(facts));
     }
 
+    public void reset() {
+        this.recipesByOutput.clear();
+        this.lastRefreshTick = Long.MIN_VALUE;
+        this.itemCount = 0;
+        this.blockCount = 0;
+        this.entityTypeCount = 0;
+        this.biomeCount = 0;
+        this.structureCount = 0;
+        this.recipeCount = 0;
+        this.craftingRecipeCount = 0;
+        this.smeltingRecipeCount = 0;
+        this.brewingRecipeCount = 0;
+        this.indexedIngredientCount = 0;
+    }
+
     public List<RecipeFact> recipesFor(String itemId) {
         return this.recipesByOutput.getOrDefault(itemId, List.of());
     }
