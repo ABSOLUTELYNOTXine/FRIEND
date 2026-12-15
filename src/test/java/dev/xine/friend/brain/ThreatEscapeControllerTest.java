@@ -16,7 +16,7 @@ class ThreatEscapeControllerTest {
         EntityObservation hostile = new EntityObservation(
                 UUID.randomUUID(), "minecraft:zombie", "Zombie", EntityKind.HOSTILE,
                 new WorldVector(0.0D, 0.0D, 5.0D), WorldVector.ZERO,
-                5.0D, true, false, false, 10L
+                5.0D, false, false, false, 10L
         );
 
         ThreatEscapeController.Decision decision = controller.update(

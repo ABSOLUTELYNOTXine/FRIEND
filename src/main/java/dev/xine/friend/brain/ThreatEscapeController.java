@@ -47,8 +47,7 @@ public final class ThreatEscapeController {
                 ? LOW_HEALTH_THREAT_RANGE
                 : NORMAL_THREAT_RANGE;
         List<EntityObservation> threats = frame.entities().stream()
-                .filter(entity -> entity.visible()
-                        && entity.kind() == EntityKind.HOSTILE
+                .filter(entity -> entity.kind() == EntityKind.HOSTILE
                         && entity.distance() <= threatRange)
                 .sorted(Comparator.comparingDouble(EntityObservation::distance))
                 .toList();

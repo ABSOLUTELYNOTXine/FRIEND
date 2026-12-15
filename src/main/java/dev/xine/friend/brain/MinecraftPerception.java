@@ -121,7 +121,7 @@ public final class MinecraftPerception {
                 lookingAtSelf = observingPlayer.getLookAngle().dot(directionToSelf) > 0.86D;
             }
 
-            if (visible) {
+            if (visible || kind == EntityKind.HOSTILE) {
                 observations.add(new EntityObservation(
                         entity.getUUID(),
                         BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(),
@@ -134,14 +134,14 @@ public final class MinecraftPerception {
                                 entity.getDeltaMovement().z
                         ),
                         entity.distanceTo(self),
-                        true,
+                        visible,
                         peripheral,
                         lookingAtSelf,
                         level.getGameTime()
                 ));
             }
 
-            if (diagnostic != null && (visible || playerCandidate)) {
+            if (diagnostic != null && (visible || playerCandidate || kind == EntityKind.HOSTILE)) {
                 if (!firstCandidate) diagnostic.append(',');
                 firstCandidate = false;
                 diagnostic.append("{\"id\":").append(GSON.toJson(entity.getUUID().toString()))
