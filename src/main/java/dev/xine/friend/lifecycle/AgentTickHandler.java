@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import dev.xine.friend.FriendMod;
 import dev.xine.friend.entity.FriendPlayer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -34,6 +35,7 @@ public final class AgentTickHandler {
                     continue;
                 }
                 friend.applyDeferredMovement(serverTick);
+                AutonomousChunkLoader.tick(friend.serverLevel(), friend);
                 friend.traceDiagnostics(serverTick);
             } catch (RuntimeException exception) {
                 LOGGER.error(
@@ -45,6 +47,11 @@ public final class AgentTickHandler {
                 );
             }
         }
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        AutonomousChunkLoader.releaseAll(event.getServer());
     }
 
     private AgentTickHandler() {
