@@ -82,6 +82,8 @@ public final class WorldSkillMemory {
     private long agentCraftSuccesses;
     private String lastAutocraftOutput = "";
     private MinecraftKnowledgeBase minecraftKnowledgeBase;
+    private static final long NEARBY_BLOCK_CACHE_TICKS = 10L;
+    private final Map<NearbyBlockCacheKey, CachedNearbyBlock> nearbyBlockCache = new HashMap<>();
 
     public void attachMinecraftKnowledge(MinecraftKnowledgeBase knowledgeBase) {
         this.minecraftKnowledgeBase = knowledgeBase;
@@ -822,15 +824,41 @@ private Map<String, Integer> missingRawItemsForCurrentGoals(ServerPlayer actor) 
         return hasNearbyCraftingTable(actor);
     }
 
-    private static boolean hasNearbyBlock(ServerPlayer actor, net.minecraft.world.level.block.Block block, int radius) {
+    private boolean hasNearbyBlock(ServerPlayer actor, net.minecraft.world.level.block.Block block, int radius) {
+        if (actor == null || block == null) return false;
+
+        long tick = actor.level().getGameTime();
         BlockPos center = actor.blockPosition();
+        String dimension = actor.level().dimension().location().toString();
+        String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
+        NearbyBlockCacheKey key = new NearbyBlockCacheKey(
+                dimension,
+                center.asLong(),
+                blockId,
+                radius
+        );
+        CachedNearbyBlock cached = this.nearbyBlockCache.get(key);
+        if (cached != null && tick >= cached.tick()
+                && tick - cached.tick() < NEARBY_BLOCK_CACHE_TICKS) {
+            return cached.found();
+        }
+
+        boolean found = false;
         for (BlockPos pos : BlockPos.betweenClosed(
                 center.offset(-radius, -2, -radius),
                 center.offset(radius, 2, radius)
         )) {
-            if (actor.level().getBlockState(pos).is(block)) return true;
+            if (actor.level().getBlockState(pos).is(block)) {
+                found = true;
+                break;
+            }
         }
-        return false;
+
+        this.nearbyBlockCache.put(key, new CachedNearbyBlock(tick, found));
+        this.nearbyBlockCache.entrySet().removeIf(entry ->
+                tick - entry.getValue().tick() >= NEARBY_BLOCK_CACHE_TICKS
+        );
+        return found;
     }
 
     private static boolean hasRoomForItem(ServerPlayer actor, Item item) {
@@ -867,15 +895,19 @@ private Map<String, Integer> missingRawItemsForCurrentGoals(ServerPlayer actor) 
         }
     }
 
-    private static boolean hasNearbyCraftingTable(ServerPlayer actor) {
-        BlockPos center = actor.blockPosition();
-        for (BlockPos pos : BlockPos.betweenClosed(
-                center.offset(-3, -2, -3),
-                center.offset(3, 2, 3)
-        )) {
-            if (actor.level().getBlockState(pos).is(Blocks.CRAFTING_TABLE)) return true;
-        }
-        return false;
+    private boolean hasNearbyCraftingTable(ServerPlayer actor) {
+        return this.hasNearbyBlock(actor, Blocks.CRAFTING_TABLE, 3);
+    }
+
+    private record NearbyBlockCacheKey(
+            String dimension,
+            long centerPosition,
+            String blockId,
+            int radius
+    ) {
+    }
+
+    private record CachedNearbyBlock(long tick, boolean found) {
     }
 
     public record BlueprintBlock(String blockId, int dx, int dy, int dz) {
