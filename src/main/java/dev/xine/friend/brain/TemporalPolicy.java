@@ -151,33 +151,25 @@ public final class TemporalPolicy {
         float blend = MAX_POLICY_BLEND * confidence;
 
         float predictedForward = clamp(this.latestActionOutput[0], -1.0F, 1.0F);
-        float predictedStrafe = clamp(this.latestActionOutput[1], -1.0F, 1.0F);
-        float forward = mix(command.forward(), predictedForward, blend);
-        float strafe = mix(command.strafe(), predictedStrafe, blend);
+        float movementBlend = command.hasMovementTarget()
+                && Math.abs(command.forward()) > 0.01F
+                ? Math.min(blend, 0.18F)
+                : 0.0F;
+        float forward = mix(command.forward(), predictedForward, movementBlend);
+        if (command.forward() > 0.0F) {
+            forward = Math.max(0.0F, forward);
+        } else if (command.forward() < 0.0F) {
+            forward = Math.min(0.0F, forward);
+        } else {
+            forward = 0.0F;
+        }
+        float strafe = command.strafe();
 
-        boolean jump = confidence > 0.10F
-                ? this.latestActionOutput[2] > 0.35F
-                : command.jump();
-        boolean sneak = confidence > 0.10F
-                ? this.latestActionOutput[3] > 0.35F
-                : command.sneak();
-        boolean sprint = confidence > 0.10F
-                ? this.latestActionOutput[4] > 0.35F
-                : command.sprint();
-
-        float yawDelta = clamp(this.latestActionOutput[11] * 90.0F, -24.0F, 24.0F);
-        float pitchDelta = clamp(this.latestActionOutput[12] * 45.0F, -12.0F, 12.0F);
-        float cameraYaw = command.hasLookTarget()
-                ? command.lookYaw()
-                : actor.getYHeadRot();
-        float cameraPitch = command.hasLookTarget()
-                ? command.lookPitch()
-                : actor.getXRot();
-        float predictedYaw = Mth.wrapDegrees(cameraYaw + yawDelta * blend);
-        float predictedPitch = Mth.clamp(cameraPitch + pitchDelta * blend, -90.0F, 90.0F);
-        boolean hasLookTarget = command.hasLookTarget()
-                || Math.abs(yawDelta * blend) > 0.04F
-                || Math.abs(pitchDelta * blend) > 0.04F;
+        boolean jump = command.jump()
+                || (command.hasMovementTarget() && confidence > 0.10F
+                && this.latestActionOutput[2] > 0.65F);
+        boolean sneak = command.sneak();
+        boolean sprint = command.sprint();
 
         return new MotorCommand(
                 forward,
@@ -185,9 +177,9 @@ public final class TemporalPolicy {
                 jump,
                 sneak,
                 sprint,
-                hasLookTarget,
-                hasLookTarget ? predictedYaw : command.lookYaw(),
-                hasLookTarget ? predictedPitch : command.lookPitch(),
+                command.hasLookTarget(),
+                command.lookYaw(),
+                command.lookPitch(),
                 command.focusEntityId(),
                 command.description() + " [temporal policy]",
                 command.hasMovementTarget(),
@@ -196,11 +188,11 @@ public final class TemporalPolicy {
     }
 
     public boolean shouldAttack() {
-        return this.isReady() && this.latestActionOutput[5] > 0.35F;
+        return this.isReady() && this.latestActionOutput[5] > 0.65F;
     }
 
     public boolean shouldUse() {
-        return this.isReady() && this.latestActionOutput[6] > 0.35F;
+        return this.isReady() && this.latestActionOutput[6] > 0.65F;
     }
 
     public int selectedHotbarSlot(int currentSlot) {
@@ -322,7 +314,15 @@ public final class TemporalPolicy {
                 + ",\"transitionSamples\":" + this.transitionSamples
                 + ",\"actionLoss\":" + this.lastActionLoss
                 + ",\"predictionLoss\":" + this.lastPredictionLoss
-                + "}";
+                + ",\"latestAction\":{\"forward\":" + this.latestActionOutput[0]
+                + ",\"strafe\":" + this.latestActionOutput[1]
+                + ",\"sneak\":" + this.latestActionOutput[3]
+                + ",\"sprint\":" + this.latestActionOutput[4]
+                + ",\"attack\":" + this.latestActionOutput[5]
+                + ",\"use\":" + this.latestActionOutput[6]
+                + ",\"yawDelta\":" + this.latestActionOutput[11]
+                + ",\"pitchDelta\":" + this.latestActionOutput[12]
+                + "}}";
     }
 
     private void initialize(long seed) {

@@ -34,7 +34,7 @@ public final class FriendBrain {
     private final PlanExecutor executor = new PlanExecutor();
     private final WorkingMemory workingMemory = new WorkingMemory();
     private final ProgressMonitor progressMonitor = new ProgressMonitor();
-    private final AmbientGazeSystem ambientGaze;
+    private final ThreatEscapeController escapeController = new ThreatEscapeController();
     private final ReactionScheduler reactions;
 
     private Goal currentGoal;
@@ -51,13 +51,11 @@ public final class FriendBrain {
     private boolean lastWaitingForReaction;
     private String lastPlayerReleaseReason = "none";
     private UUID recentDamagerId;
-    private WorldVector damageEscapeTarget;
     private long lastDamageTick = Long.MIN_VALUE;
     private float lastDamageAmount;
 
     public FriendBrain(long seed) {
         this.goalSelector = new GoalSelector(seed);
-        this.ambientGaze = new AmbientGazeSystem(seed ^ 0xA0761D6478BD642FL);
         this.reactions = new ReactionScheduler(new ReactionDelayModel(seed ^ 0x5DEECE66DL));
         this.humanBehaviorModel = new HumanBehaviorModel(seed);
     }
@@ -85,25 +83,34 @@ public final class FriendBrain {
         this.worldMemory.update(frame.blocks(), frame.gameTick());
         this.relationships.update(frame);
         MotivationState motivation = this.motivations.update(frame, newlyObserved);
-        Optional<EntityObservation> focus = this.attention.select(frame, newlyObserved);
+        Optional<EntityObservation> focus = this.attention.select(frame, newlyObserved)
+                .filter(entity -> entity.kind() != EntityKind.PLAYER);
         this.workingMemory.updateFocus(focus);
         NeuralPolicy.NeuralDecision neural = this.neuralPolicy.evaluate(
                 frame, motivation, focus, newlyObserved, this.relationships
         );
 
+        Optional<ThreatEscapeController.Decision> escapeDecision =
+                this.escapeController.update(frame, actor);
         Goal candidate = this.goalSelector.select(
                 frame, motivation, newlyObserved, this.currentGoal, this.relationships, neural
         ).orElse(null);
-
-        if (this.damageEscapeTarget != null && frame.gameTick() - this.lastDamageTick <= 60L) {
+        if (escapeDecision.isPresent()) {
+            WorldVector direction = ThreatEscapeController.directionForYaw(
+                    escapeDecision.get().heading()
+            );
             candidate = new Goal(
                     GoalType.ESCAPE,
                     null,
-                    this.damageEscapeTarget,
-                    95,
-                    this.lastDamageTick + 60L,
-                    "Backing away after taking damage"
+                    frame.self().position().add(direction.scale(12.0D)),
+                    100,
+                    frame.gameTick() + 2L,
+                    "Continuously choosing an open route away from nearby threats"
             );
+        } else if (this.currentGoal != null && this.currentGoal.type() == GoalType.ESCAPE) {
+            this.currentGoal = null;
+            this.currentPlan = null;
+            this.progressMonitor.reset();
         }
 
         this.lastFrame = frame;
@@ -175,31 +182,10 @@ public final class FriendBrain {
             command = MotorCommand.idle("The current plan failed; reconsidering the situation");
         }
 
-        command = this.humanBehaviorModel.applyLearnedMovement(
-                command,
-                frame,
-                actor,
-                this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE
-        );
-
-        boolean attentionEngaged = command.hasLookTarget();
-        Optional<GazeTarget> ambientTarget = this.ambientGaze.update(frame, attentionEngaged);
-        if (!command.hasLookTarget() && ambientTarget.isPresent()) {
-            GazeTarget gaze = ambientTarget.get();
-            command = new MotorCommand(
-                    command.forward(),
-                    command.strafe(),
-                    command.jump(),
-                    command.sneak(),
-                    command.sprint(),
-                    true,
-                    gaze.yaw(),
-                    gaze.pitch(),
-                    null,
-                    "Briefly scanning the surroundings",
-                    command.hasMovementTarget(),
-                    command.movementYaw()
-            );
+        if (escapeDecision.isEmpty()) {
+            command = this.humanBehaviorModel.applyLearnedMovement(command, frame, actor, true);
+        } else {
+            command = this.escapeController.toCommand(frame, escapeDecision.get());
         }
 
         WorldVector progressTarget = this.currentGoal == null ? null : this.currentGoal.targetPosition();
@@ -233,6 +219,10 @@ public final class FriendBrain {
             command = MotorCommand.idle("Movement stalled; reconsidering the route");
         }
 
+        if (escapeDecision.isPresent()) {
+            command = this.escapeController.toCommand(frame, escapeDecision.get());
+        }
+
         double cognitiveLoad = Math.min(
                 1.0D,
                 0.18D + frame.entities().size() * 0.035D + (this.currentPlan == null ? 0.0D : 0.22D)
@@ -241,16 +231,15 @@ public final class FriendBrain {
         this.lastFinalCommand = command;
         this.lastWaitingForReaction = waitingForReaction;
 
+        boolean escaping = escapeDecision.isPresent();
         int selectedSlot = actor == null ? 0 : actor.getInventory().selected;
-        if (actor != null && (this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE)) {
+        if (actor != null && !escaping) {
             selectedSlot = this.humanBehaviorModel.predictSelectedHotbarSlot(frame, actor);
         }
         InputFrame input = new InputFrame(
                 command.forward(), command.strafe(), command.jump(), command.sneak(), command.sprint(),
-                this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE
-                        ? this.humanBehaviorModel.predictedAttack() : false,
-                this.currentGoal == null || this.currentGoal.type() != GoalType.ESCAPE
-                        ? this.humanBehaviorModel.predictedUse() : false,
+                !escaping && this.humanBehaviorModel.predictedAttack(),
+                !escaping && this.humanBehaviorModel.predictedUse(),
                 selectedSlot,
                 0.0F,
                 0.0F
@@ -261,7 +250,8 @@ public final class FriendBrain {
                 command.hasLookTarget(),
                 command.lookYaw(),
                 command.lookPitch(),
-                this.currentGoal == null ? null : this.currentGoal.type().name(),
+                escapeDecision.isPresent() ? GoalType.ESCAPE.name()
+                        : this.currentGoal == null ? null : this.currentGoal.type().name(),
                 focus.map(EntityObservation::id).orElse(null),
                 waitingForReaction,
                 command.description(),
@@ -374,14 +364,11 @@ public final class FriendBrain {
         this.lastDamageAmount = Math.max(0.0F, amount);
         this.recentDamagerId = attackerId;
         if (attackerId != null) {
-            WorldVector away = new WorldVector(selfX - attackerX, 0.0D, selfZ - attackerZ).normalizeHorizontal();
-            if (away.horizontalLength() < 0.01D) {
-                away = new WorldVector(1.0D, 0.0D, 0.0D);
-            }
-            this.damageEscapeTarget = new WorldVector(selfX, selfY, selfZ).add(away.scale(7.0D));
+            this.escapeController.recordDamage(
+                    new WorldVector(attackerX, attackerY, attackerZ),
+                    gameTick
+            );
             this.relationships.recordInteraction(attackerId, -0.08D, 0.22D, gameTick);
-        } else {
-            this.damageEscapeTarget = null;
         }
         this.currentGoal = null;
         this.currentPlan = null;
@@ -520,6 +507,7 @@ public final class FriendBrain {
         }
 
         json.append(",\"humanLearning\":").append(this.humanBehaviorModel.diagnosticsJson());
+        json.append(",\"escape\":").append(this.escapeController.diagnosticsJson());
         json.append(",\"lastDamage\":{\"tick\":").append(this.lastDamageTick)
                 .append(",\"amount\":").append(this.lastDamageAmount)
                 .append(",\"attacker\":");
@@ -651,7 +639,7 @@ public final class FriendBrain {
         root.put("Relationships", this.relationships.saveState());
         root.put("Attention", this.attention.saveState());
         root.put("WorkingMemory", this.workingMemory.saveState());
-        root.put("AmbientGaze", this.ambientGaze.saveState());
+        root.put("EscapeController", this.escapeController.saveState());
         root.put("NeuralPolicy", this.neuralPolicy.saveState());
         root.put("GoalSelector", this.goalSelector.saveState());
         root.put("HumanBehaviorModel", this.humanBehaviorModel.saveState());
@@ -661,13 +649,6 @@ public final class FriendBrain {
         root.putLong("LastDamageTick", this.lastDamageTick);
         root.putFloat("LastDamageAmount", this.lastDamageAmount);
         if (this.recentDamagerId != null) root.putUUID("RecentDamagerId", this.recentDamagerId);
-        if (this.damageEscapeTarget != null) {
-            root.putBoolean("HasDamageEscapeTarget", true);
-            root.putDouble("DamageEscapeX", this.damageEscapeTarget.x());
-            root.putDouble("DamageEscapeY", this.damageEscapeTarget.y());
-            root.putDouble("DamageEscapeZ", this.damageEscapeTarget.z());
-        }
-
         if (this.currentGoal != null) {
             CompoundTag goal = new CompoundTag();
             goal.putString("Type", this.currentGoal.type().name());
@@ -707,8 +688,8 @@ public final class FriendBrain {
         if (root.contains("WorkingMemory", Tag.TAG_COMPOUND)) {
             this.workingMemory.loadState(root.getCompound("WorkingMemory"));
         }
-        if (root.contains("AmbientGaze", Tag.TAG_COMPOUND)) {
-            this.ambientGaze.loadState(root.getCompound("AmbientGaze"));
+        if (root.contains("EscapeController", Tag.TAG_COMPOUND)) {
+            this.escapeController.loadState(root.getCompound("EscapeController"));
         }
         if (root.contains("NeuralPolicy", Tag.TAG_COMPOUND)) {
             this.neuralPolicy.loadState(root.getCompound("NeuralPolicy"));
@@ -720,13 +701,6 @@ public final class FriendBrain {
         this.lastDamageTick = root.getLong("LastDamageTick");
         this.lastDamageAmount = root.getFloat("LastDamageAmount");
         this.recentDamagerId = root.hasUUID("RecentDamagerId") ? root.getUUID("RecentDamagerId") : null;
-        this.damageEscapeTarget = root.getBoolean("HasDamageEscapeTarget")
-                ? new WorldVector(
-                        root.getDouble("DamageEscapeX"),
-                        root.getDouble("DamageEscapeY"),
-                        root.getDouble("DamageEscapeZ")
-                )
-                : null;
         if (root.contains("HumanBehaviorModel", Tag.TAG_COMPOUND)) {
             this.humanBehaviorModel.loadState(root.getCompound("HumanBehaviorModel"));
         }
@@ -753,15 +727,23 @@ public final class FriendBrain {
                                 goal.getDouble("TargetZ")
                         )
                         : null;
-                this.currentGoal = new Goal(
-                        type,
-                        targetEntity,
-                        targetPosition,
-                        goal.getInt("Priority"),
-                        goal.getLong("ExpiresAt"),
-                        goal.getString("Rationale")
-                );
-                this.currentPlan = this.planner.createPlan(this.currentGoal);
+                boolean playerTarget = targetEntity != null
+                        && this.memory.getEntity(targetEntity)
+                        .map(entity -> entity.kind() == EntityKind.PLAYER)
+                        .orElse(false);
+                if (type != GoalType.APPROACH_PLAYER
+                        && type != GoalType.SOCIALIZE
+                        && !(type == GoalType.OBSERVE && playerTarget)) {
+                    this.currentGoal = new Goal(
+                            type,
+                            targetEntity,
+                            targetPosition,
+                            goal.getInt("Priority"),
+                            goal.getLong("ExpiresAt"),
+                            goal.getString("Rationale")
+                    );
+                    this.currentPlan = this.planner.createPlan(this.currentGoal);
+                }
             } catch (IllegalArgumentException ignored) {
                 this.currentGoal = null;
                 this.currentPlan = null;

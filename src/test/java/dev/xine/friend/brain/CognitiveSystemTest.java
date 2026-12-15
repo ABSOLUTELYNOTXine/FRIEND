@@ -281,20 +281,41 @@ class CognitiveSystemTest {
     }
 
     @Test
-    void hostileCreatesEmergencyEscapeGoal() {
-        GoalSelector selector = new GoalSelector(41L);
+    void nearbyHostileStartsDedicatedEmergencyEscape() {
+        ThreatEscapeController controller = new ThreatEscapeController();
         UUID zombie = UUID.randomUUID();
+        PerceptionFrame frame = frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D)));
+
+        ThreatEscapeController.Decision decision = controller.update(frame, null).orElseThrow();
+
+        assertEquals(-180.0F, decision.heading(), 1.0F);
+        assertEquals(1, decision.threatCount());
+    }
+
+    @Test
+    void playerLookingAtFriendDoesNotCreateAnAutonomousSocialGoal() {
+        GoalSelector selector = new GoalSelector(41L);
+        UUID playerId = UUID.randomUUID();
+        EntityObservation lookingBack = new EntityObservation(
+                playerId, "minecraft:player", "Alex", EntityKind.PLAYER,
+                new WorldVector(0.0D, 0.0D, 5.0D),
+                WorldVector.ZERO,
+                5.0D, true, false, true, 20L
+        );
+        PerceptionFrame frame = frame(20L, List.of(lookingBack));
+        NeuralPolicy.NeuralDecision neural = neural(frame);
+
         Goal goal = selector.select(
-                frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D))),
-                new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D),
-                Set.of(),
+                frame,
+                new MotivationState(0.0D, 1.0D, 0.2D, 0.0D, 0.5D),
+                Set.of(playerId),
                 null,
                 new RelationshipSystem(),
-                neural(frame(30L, List.of(entity(zombie, EntityKind.HOSTILE, 5.0D))))
+                neural
         ).orElseThrow();
 
-        assertEquals(GoalType.ESCAPE, goal.type());
-        assertEquals(100, goal.priority());
+        assertFalse(goal.type() == GoalType.APPROACH_PLAYER);
+        assertFalse(goal.type() == GoalType.SOCIALIZE);
     }
 
     @Test
@@ -423,7 +444,7 @@ class CognitiveSystemTest {
     }
 
     @Test
-    void brainEventuallyActivatesApproachGoalForVisiblePlayer() {
+    void brainDoesNotTrackVisiblePlayerEvenWhenLookedAt() {
         FriendBrain brain = new FriendBrain(93L);
         UUID playerId = UUID.randomUUID();
 
@@ -436,7 +457,9 @@ class CognitiveSystemTest {
             brain.tick(frame(tick, List.of(player)));
         }
 
-        assertEquals("APPROACH_PLAYER", brain.currentGoalName().orElseThrow());
+        assertFalse(brain.currentGoalName().filter(name ->
+                name.equals("APPROACH_PLAYER") || name.equals("SOCIALIZE")
+        ).isPresent());
     }
 
     @Test
@@ -453,7 +476,9 @@ class CognitiveSystemTest {
             brain.tick(frame(tick, List.of(player)));
         }
 
-        assertFalse(brain.currentGoalName().filter("APPROACH_PLAYER"::equals).isPresent());
+        assertFalse(brain.currentGoalName().filter(name ->
+                name.equals("APPROACH_PLAYER") || name.equals("SOCIALIZE")
+        ).isPresent());
     }
 
     @Test
@@ -504,7 +529,9 @@ class CognitiveSystemTest {
         FriendBrain restored = new FriendBrain(999L);
         restored.loadState(saved);
 
-        assertEquals("APPROACH_PLAYER", restored.currentGoalName().orElseThrow());
+        assertFalse(restored.currentGoalName().filter(name ->
+                name.equals("APPROACH_PLAYER") || name.equals("SOCIALIZE")
+        ).isPresent());
         assertTrue(restored.hasRememberedEntity(playerId));
         assertEquals(1, restored.relationship(playerId).orElseThrow().encounters());
         assertTrue(restored.relationship(playerId).orElseThrow().familiarity() > 0.01D);
@@ -549,15 +576,6 @@ class CognitiveSystemTest {
         );
 
         assertEquals(directId, focus.orElseThrow().id());
-    }
-
-    @Test
-    void ambientGazeWaitsBeforeMakingOccasionalGlances() {
-        AmbientGazeSystem gaze = new AmbientGazeSystem(71L);
-        assertTrue(gaze.update(frame(1L, List.of()), false).isEmpty());
-        assertTrue(gaze.update(frame(2L, List.of()), true).isEmpty());
-        assertTrue(gaze.update(frame(3L, List.of()), false).isEmpty());
-        assertTrue(gaze.update(frame(500L, List.of()), false).isPresent());
     }
 
     @Test

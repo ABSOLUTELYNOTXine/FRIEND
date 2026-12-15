@@ -256,25 +256,18 @@ public final class HumanBehaviorModel {
 
         if (hasMovementTarget) {
             forward = clamp(command.forward() * (1.0F - blend) + prediction[0] * blend, -1.0F, 1.0F);
-            strafe = clamp(command.strafe() * (1.0F - blend) + prediction[1] * blend, -1.0F, 1.0F);
+            if (command.forward() > 0.0F) {
+                forward = Math.max(0.0F, forward);
+            } else if (command.forward() < 0.0F) {
+                forward = Math.min(0.0F, forward);
+            } else {
+                forward = 0.0F;
+            }
+            strafe = command.strafe();
             jump = jump || (frame.self().onGround() && prediction[2] > 0.35F);
-            sneak = sneak || prediction[3] > 0.45F;
-            sprint = sprint || (forward > 0.15F && prediction[4] > 0.35F);
+            sneak = command.sneak();
+            sprint = command.sprint();
         }
-
-        float predictedYawDelta = clamp(prediction[11] * 90.0F, -18.0F, 18.0F) * 0.045F;
-        float predictedPitchDelta = clamp(prediction[12] * 45.0F, -10.0F, 10.0F) * 0.045F;
-        float baseLookYaw = command.hasLookTarget()
-                ? command.lookYaw()
-                : actor == null ? frame.self().yaw() : actor.getYHeadRot();
-        float baseLookPitch = command.hasLookTarget()
-                ? command.lookPitch()
-                : actor == null ? frame.self().pitch() : actor.getXRot();
-        float learnedLookYaw = wrapDegrees(baseLookYaw + predictedYawDelta);
-        float learnedLookPitch = clamp(baseLookPitch + predictedPitchDelta, -90.0F, 90.0F);
-        boolean learnedCameraMotion = Math.abs(predictedYawDelta) > 0.04F
-                || Math.abs(predictedPitchDelta) > 0.04F;
-        boolean hasLookTarget = command.hasLookTarget() || learnedCameraMotion;
 
         return new MotorCommand(
                 forward,
@@ -282,11 +275,11 @@ public final class HumanBehaviorModel {
                 jump,
                 sneak,
                 sprint,
-                hasLookTarget,
-                hasLookTarget ? learnedLookYaw : command.lookYaw(),
-                hasLookTarget ? learnedLookPitch : command.lookPitch(),
+                command.hasLookTarget(),
+                command.lookYaw(),
+                command.lookPitch(),
                 command.focusEntityId(),
-                command.description() + (learnedCameraMotion ? " [human camera blend]" : ""),
+                command.description(),
                 hasMovementTarget,
                 command.movementYaw()
         );
