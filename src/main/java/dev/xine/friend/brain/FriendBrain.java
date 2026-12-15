@@ -250,7 +250,8 @@ public final class FriendBrain {
                 command.hasLookTarget(),
                 command.lookYaw(),
                 command.lookPitch(),
-                this.currentGoal == null ? null : this.currentGoal.type().name(),
+                escapeDecision.isPresent() ? GoalType.ESCAPE.name()
+                        : this.currentGoal == null ? null : this.currentGoal.type().name(),
                 focus.map(EntityObservation::id).orElse(null),
                 waitingForReaction,
                 command.description(),

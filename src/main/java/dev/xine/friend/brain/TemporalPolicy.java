@@ -152,21 +152,26 @@ public final class TemporalPolicy {
 
         float predictedForward = clamp(this.latestActionOutput[0], -1.0F, 1.0F);
         float predictedStrafe = clamp(this.latestActionOutput[1], -1.0F, 1.0F);
-        float forward = mix(command.forward(), predictedForward, blend);
+        float movementBlend = command.hasMovementTarget() ? Math.min(blend, 0.18F) : 0.0F;
+        float forward = mix(command.forward(), predictedForward, movementBlend);
         if (command.hasMovementTarget() && command.forward() > 0.0F) {
-            forward = Math.max(0.18F, forward);
+            forward = Math.max(0.35F, forward);
         }
-        float strafe = clamp(mix(command.strafe(), predictedStrafe, blend), -0.30F, 0.30F);
+        float strafe = clamp(
+                mix(command.strafe(), predictedStrafe, movementBlend),
+                -0.22F,
+                0.22F
+        );
 
-        boolean jump = confidence > 0.10F
-                ? this.latestActionOutput[2] > 0.35F
-                : command.jump();
-        boolean sneak = confidence > 0.10F
-                ? this.latestActionOutput[3] > 0.35F
-                : command.sneak();
-        boolean sprint = confidence > 0.10F
-                ? this.latestActionOutput[4] > 0.35F
-                : command.sprint();
+        boolean jump = command.jump()
+                || (command.hasMovementTarget() && confidence > 0.10F
+                && this.latestActionOutput[2] > 0.65F);
+        boolean sneak = command.sneak()
+                || (command.hasMovementTarget() && confidence > 0.10F
+                && this.latestActionOutput[3] > 0.65F);
+        boolean sprint = command.sprint()
+                || (command.hasMovementTarget() && confidence > 0.10F
+                && this.latestActionOutput[4] > 0.65F);
 
         return new MotorCommand(
                 forward,
