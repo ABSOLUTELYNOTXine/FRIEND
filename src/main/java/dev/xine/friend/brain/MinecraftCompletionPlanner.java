@@ -57,19 +57,19 @@ public final class MinecraftCompletionPlanner {
         java.util.UUID actorId = actor.getUUID();
         CachedObjective cached = OBJECTIVE_CACHE.get(actorId);
         if (cached != null
-                && cached.tick() == tick
                 && cached.inventorySignature() == inventorySignature
                 && cached.recipeCount() == knowledge.recipeCount()
+                && cached.knowledgeRevision() == knowledge.revision()
                 && cached.hasCraftingTable() == hasCraftingTable) {
             return cached.plan();
         }
 
         ObjectivePlan selected = computeObjective(actor, knowledge, hasCraftingTable);
         OBJECTIVE_CACHE.put(actorId, new CachedObjective(
-                tick, inventorySignature, knowledge.recipeCount(), hasCraftingTable, selected
+                tick, inventorySignature, knowledge.recipeCount(), knowledge.revision(), hasCraftingTable, selected
         ));
         if (OBJECTIVE_CACHE.size() > 64) {
-            OBJECTIVE_CACHE.entrySet().removeIf(entry -> tick - entry.getValue().tick() > 2L);
+            OBJECTIVE_CACHE.entrySet().removeIf(entry -> tick - entry.getValue().tick() > 1200L);
             if (OBJECTIVE_CACHE.size() > 64) OBJECTIVE_CACHE.clear();
         }
         return selected;
@@ -205,6 +205,7 @@ public final class MinecraftCompletionPlanner {
             long tick,
             int inventorySignature,
             int recipeCount,
+            long knowledgeRevision,
             boolean hasCraftingTable,
             ObjectivePlan plan
     ) {
