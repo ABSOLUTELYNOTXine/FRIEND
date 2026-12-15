@@ -838,6 +838,158 @@ class CognitiveSystemTest {
         ));
     }
 
+    @Test
+    void cognitiveWorkspaceBroadcastsOnlyTheMostSalientContents() {
+        CognitiveWorkspace workspace = new CognitiveWorkspace();
+        workspace.beginTick(10L);
+        for (int i = 0; i < 12; i++) {
+            workspace.publish(
+                    CognitiveWorkspace.ContentType.NOVELTY,
+                    "entity-" + i,
+                    null,
+                    null,
+                    i / 12.0D,
+                    1.0D,
+                    0.0D,
+                    "test_observation"
+            );
+        }
+
+        List<CognitiveWorkspace.Content> broadcast = workspace.competeAndBroadcast();
+
+        assertEquals(CognitiveWorkspace.BROADCAST_CAPACITY, broadcast.size());
+        assertEquals("entity-11", broadcast.get(0).key());
+        assertTrue(workspace.activation(CognitiveWorkspace.ContentType.NOVELTY) > 0.0D);
+    }
+
+    @Test
+    void neuromodulatorsRespondToRewardPredictionErrorAndNovelty() {
+        NeuromodulatorSystem modulators = new NeuromodulatorSystem();
+        NeuromodulatorSystem.NeuromodulatorState baseline = modulators.snapshot();
+
+        NeuromodulatorSystem.NeuromodulatorState response = modulators.update(
+                0.9D,
+                0.95D,
+                0.9D,
+                0.1D
+        );
+
+        assertTrue(response.dopaminePredictionError() > baseline.dopaminePredictionError());
+        assertTrue(response.acetylcholine() > baseline.acetylcholine());
+        assertTrue(response.norepinephrine() > baseline.norepinephrine());
+        assertTrue(response.updates() == 1L);
+    }
+
+    @Test
+    void basalGangliaLearnsFromItsOwnActionAndObservedProgress() {
+        BasalGangliaSystem learner = new BasalGangliaSystem();
+        CognitiveWorkspace workspace = new CognitiveWorkspace();
+        workspace.beginTick(1L);
+        workspace.competeAndBroadcast();
+        MotivationState motivation = new MotivationState(0.1D, 0.2D, 0.5D, 0.0D, 0.4D);
+        NeuromodulatorSystem.NeuromodulatorState modulators = new NeuromodulatorSystem().snapshot();
+        PerceptionFrame before = frame(1L, List.of());
+        SelfModel.SelfSnapshot beforeSelf = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0);
+        Goal explore = new Goal(
+                GoalType.EXPLORE,
+                null,
+                new WorldVector(10.0D, 0.0D, 0.0D),
+                12,
+                200L,
+                "test exploration"
+        );
+        MotorCommand command = new MotorCommand(
+                0.8F, 0.0F, false, false, false,
+                false, 0.0F, 0.0F, null,
+                "test exploration", true, 0.0F
+        );
+
+        learner.rememberDecision(
+                before, beforeSelf, motivation, workspace, modulators, explore, command, false
+        );
+        SelfModel.SelfSnapshot afterSelf = selfSnapshot(
+                new WorldVector(1.0D, 0.0D, 0.0D), 0.2D, 0.0F, 0
+        );
+        double predictionError = learner.observeOutcome(
+                frame(2L, List.of()),
+                afterSelf,
+                0,
+                false,
+                motivation,
+                workspace,
+                modulators
+        );
+
+        assertEquals(1L, learner.transitions());
+        assertTrue(predictionError > 0.0D);
+        assertTrue(learner.lastReward() > 0.0D);
+
+        BasalGangliaSystem restored = new BasalGangliaSystem();
+        restored.loadState(learner.saveState());
+        assertEquals(learner.transitions(), restored.transitions());
+    }
+
+    @Test
+    void cerebellumTrainsOnSelfGeneratedMotorConsequences() {
+        CerebellarForwardModel cerebellum = new CerebellarForwardModel();
+        BasalGangliaSystem basalGanglia = new BasalGangliaSystem();
+        PerceptionFrame frame = frame(1L, List.of());
+        SelfModel.SelfSnapshot before = selfSnapshot(WorldVector.ZERO, 0.0D, 0.0F, 0);
+        MotorCommand command = new MotorCommand(
+                0.6F, 0.0F, false, false, false,
+                false, 0.0F, 0.0F, null,
+                "move forward", true, 0.0F
+        );
+
+        cerebellum.rememberDecision(
+                basalGanglia.encodeState(frame, before, null, null, null),
+                command,
+                before,
+                1L
+        );
+        double error = cerebellum.observeOutcome(
+                selfSnapshot(new WorldVector(0.2D, 0.0D, 0.0D), 0.25D, 0.0F, 0),
+                2L
+        );
+
+        assertEquals(1L, cerebellum.transitions());
+        assertTrue(error > 0.0D);
+        assertTrue(cerebellum.averagePredictionError() > 0.0D);
+    }
+
+    private static SelfModel.SelfSnapshot selfSnapshot(
+            WorldVector position,
+            double horizontalSpeed,
+            float healthTrend,
+            double inventoryProgress
+    ) {
+        return new SelfModel.SelfSnapshot(
+                position,
+                new WorldVector(horizontalSpeed, 0.0D, 0.0D),
+                "overworld",
+                20.0F,
+                20,
+                0.0F,
+                0.0D,
+                0.0D,
+                0.0D,
+                horizontalSpeed,
+                0.5D,
+                healthTrend,
+                0.0F,
+                true,
+                true,
+                false,
+                false,
+                false,
+                1.0D,
+                1.0D,
+                inventoryProgress,
+                1L,
+                1L
+        );
+    }
+
     private static PerceptionFrame frame(long tick, List<EntityObservation> entities) {
         return new PerceptionFrame(
                 tick,
