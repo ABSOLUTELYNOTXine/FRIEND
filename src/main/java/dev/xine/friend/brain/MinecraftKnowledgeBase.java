@@ -46,7 +46,9 @@ public final class MinecraftKnowledgeBase {
         this.itemCount = BuiltInRegistries.ITEM.size();
         this.blockCount = BuiltInRegistries.BLOCK.size();
         this.entityTypeCount = BuiltInRegistries.ENTITY_TYPE.size();
-        this.biomeCount = BuiltInRegistries.BIOME.size();
+        this.biomeCount = level.registryAccess()
+                .registryOrThrow(net.minecraft.core.registries.Registries.BIOME)
+                .size();
         this.structureCount = level.registryAccess()
                 .registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
                 .size();
