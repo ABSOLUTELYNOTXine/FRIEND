@@ -86,7 +86,16 @@ public final class SelfModel {
         boolean hasWeapon = false;
         boolean hasShield = false;
         boolean hasLight = false;
+        double inventoryProgress = 0.0D;
         if (actor != null) {
+            int logs = 0;
+            int planks = 0;
+            int cobblestone = 0;
+            int iron = 0;
+            int diamonds = 0;
+            int blazeRods = 0;
+            int pearls = 0;
+            double bestPickaxeTier = 0.0D;
             for (int slot = 0; slot < actor.getInventory().getContainerSize(); slot++) {
                 ItemStack stack = actor.getInventory().getItem(slot);
                 if (stack.isEmpty()) continue;
@@ -101,9 +110,30 @@ public final class SelfModel {
                 hasShield |= stack.is(Items.SHIELD);
                 hasLight |= stack.is(Items.TORCH) || stack.is(Items.SOUL_TORCH)
                         || stack.is(Items.LANTERN) || stack.is(Items.SOUL_LANTERN);
+                if (stack.is(net.minecraft.tags.ItemTags.LOGS)) logs += stack.getCount();
+                if (stack.is(net.minecraft.tags.ItemTags.PLANKS)) planks += stack.getCount();
+                if (stack.is(Items.COBBLESTONE)) cobblestone += stack.getCount();
+                if (stack.is(Items.IRON_INGOT) || stack.is(Items.RAW_IRON)) iron += stack.getCount();
+                if (stack.is(Items.DIAMOND)) diamonds += stack.getCount();
+                if (stack.is(Items.BLAZE_ROD)) blazeRods += stack.getCount();
+                if (stack.is(Items.ENDER_PEARL)) pearls += stack.getCount();
+                if (stack.is(Items.WOODEN_PICKAXE)) bestPickaxeTier = Math.max(bestPickaxeTier, 0.16D);
+                if (stack.is(Items.STONE_PICKAXE)) bestPickaxeTier = Math.max(bestPickaxeTier, 0.30D);
+                if (stack.is(Items.IRON_PICKAXE)) bestPickaxeTier = Math.max(bestPickaxeTier, 0.48D);
+                if (stack.is(Items.DIAMOND_PICKAXE)) bestPickaxeTier = Math.max(bestPickaxeTier, 0.70D);
+                if (stack.is(Items.NETHERITE_PICKAXE)) bestPickaxeTier = 0.90D;
             }
+            double materialProgress = Math.min(0.12D, logs * 0.001D + planks * 0.0015D
+                    + cobblestone * 0.0015D + iron * 0.008D + diamonds * 0.025D
+                    + blazeRods * 0.012D + pearls * 0.012D);
+            double equipmentProgress = (hasFood ? 0.025D : 0.0D)
+                    + (hasTool ? 0.025D : 0.0D)
+                    + (hasWeapon ? 0.025D : 0.0D)
+                    + (hasShield ? 0.025D : 0.0D)
+                    + (hasLight ? 0.025D : 0.0D);
+            inventoryProgress = clamp(bestPickaxeTier + materialProgress + equipmentProgress);
         }
-        return this.snapshot(hasFood, hasTool, hasWeapon, hasShield, hasLight);
+        return this.snapshot(hasFood, hasTool, hasWeapon, hasShield, hasLight, inventoryProgress);
     }
 
     public SelfSnapshot snapshot(
@@ -112,6 +142,17 @@ public final class SelfModel {
             boolean hasWeapon,
             boolean hasShield,
             boolean hasLight
+    ) {
+        return this.snapshot(hasFood, hasTool, hasWeapon, hasShield, hasLight, 0.0D);
+    }
+
+    public SelfSnapshot snapshot(
+            boolean hasFood,
+            boolean hasTool,
+            boolean hasWeapon,
+            boolean hasShield,
+            boolean hasLight,
+            double inventoryProgress
     ) {
         double hungerNeed = clamp((16.0D - this.food) / 16.0D);
         double injuryNeed = clamp((14.0D - this.health) / 14.0D);
@@ -141,6 +182,7 @@ public final class SelfModel {
                 hasLight,
                 this.bodyIntegrity,
                 this.energyReserve,
+                inventoryProgress,
                 this.observations,
                 this.modelUpdates
         );
@@ -217,6 +259,7 @@ public final class SelfModel {
                 + ",\"hasWeapon\":" + snapshot.hasWeapon()
                 + ",\"hasShield\":" + snapshot.hasShield()
                 + ",\"hasLight\":" + snapshot.hasLight()
+                + ",\"inventoryProgress\":" + snapshot.inventoryProgress()
                 + ",\"observations\":" + snapshot.observations()
                 + ",\"modelUpdates\":" + snapshot.modelUpdates() + "}";
     }
@@ -251,6 +294,7 @@ public final class SelfModel {
             boolean hasLight,
             double bodyIntegrity,
             double energyReserve,
+            double inventoryProgress,
             long observations,
             long modelUpdates
     ) {
