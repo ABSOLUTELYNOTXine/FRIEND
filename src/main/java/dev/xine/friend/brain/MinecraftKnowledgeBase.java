@@ -349,6 +349,8 @@ public final class MinecraftKnowledgeBase {
                     itemId,
                     batches,
                     craftedCount,
+                    recipe.width(),
+                    recipe.height(),
                     Map.copyOf(ingredientUse)
             ));
 
@@ -612,6 +614,8 @@ public final class MinecraftKnowledgeBase {
             String outputId,
             int batches,
             int outputCount,
+            int width,
+            int height,
             Map<String, Integer> ingredientCounts
     ) {
         public RecipeStep {
