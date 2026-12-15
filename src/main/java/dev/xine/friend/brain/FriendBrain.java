@@ -10,6 +10,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import dev.xine.friend.network.HumanActionPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 
 import java.util.Optional;
 import java.util.List;
@@ -29,6 +30,7 @@ public final class FriendBrain {
     private final HumanBehaviorModel humanBehaviorModel;
     private final WorldSkillMemory worldSkillMemory = new WorldSkillMemory();
     private final SurvivalTaskController survivalTaskController = new SurvivalTaskController();
+    private final StructureKnowledge structureKnowledge = new StructureKnowledge();
     private final GoalSelector goalSelector;
     private final Planner planner = new Planner();
     private final PlanExecutor executor = new PlanExecutor();
@@ -81,6 +83,9 @@ public final class FriendBrain {
 
         Set<UUID> newlyObserved = this.memory.update(frame);
         this.worldMemory.update(frame.blocks(), frame.gameTick());
+        if (actor != null && actor.level() instanceof ServerLevel serverLevel) {
+            this.structureKnowledge.tick(actor, serverLevel, frame.gameTick());
+        }
         this.relationships.update(frame);
         MotivationState motivation = this.motivations.update(frame, newlyObserved);
         Optional<EntityObservation> focus = this.attention.select(frame, newlyObserved)
@@ -731,6 +736,7 @@ public final class FriendBrain {
         root.put("HumanBehaviorModel", this.humanBehaviorModel.saveState());
         root.put("WorldSkillMemory", this.worldSkillMemory.saveState());
         root.put("SurvivalTaskController", this.survivalTaskController.saveState());
+        root.put("StructureKnowledge", this.structureKnowledge.saveState());
         root.putLong("PlayerEngagementLastConfirmedTick", this.playerEngagementLastConfirmedTick);
         root.putLong("LastDamageTick", this.lastDamageTick);
         root.putFloat("LastDamageAmount", this.lastDamageAmount);
@@ -795,6 +801,9 @@ public final class FriendBrain {
         }
         if (root.contains("SurvivalTaskController", Tag.TAG_COMPOUND)) {
             this.survivalTaskController.loadState(root.getCompound("SurvivalTaskController"));
+        }
+        if (root.contains("StructureKnowledge", Tag.TAG_COMPOUND)) {
+            this.structureKnowledge.loadState(root.getCompound("StructureKnowledge"));
         }
 
         this.currentGoal = null;
