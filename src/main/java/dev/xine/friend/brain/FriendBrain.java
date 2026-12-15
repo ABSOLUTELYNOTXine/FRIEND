@@ -299,7 +299,6 @@ public final class FriendBrain {
         if (actor != null) {
             Optional<MotorCommand> survivalCommand = this.survivalTaskController.tick(
                     actor,
-                    null,
                     frame,
                     this.worldSkillMemory,
                     escapeDecision.isEmpty()
