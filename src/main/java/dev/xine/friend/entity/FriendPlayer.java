@@ -653,7 +653,6 @@ public final class FriendPlayer extends ServerPlayer {
         if (tag.contains("FriendBrain", Tag.TAG_COMPOUND)) {
             this.brain.loadState(tag.getCompound("FriendBrain"));
         }
-        this.loadExternalBehaviorPolicy();
     }
 
 }
