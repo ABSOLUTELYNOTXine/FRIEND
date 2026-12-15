@@ -1,6 +1,5 @@
 package dev.xine.friend;
 
-import dev.xine.friend.network.FriendNetwork;
 import net.minecraftforge.common.world.ForgeChunkManager;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -14,7 +13,6 @@ public final class FriendMod {
     public static final String MOD_ID = "friend";
 
     public FriendMod() {
-        FriendNetwork.register();
         FMLJavaModLoadingContext.get().getModEventBus().addListener(this::commonSetup);
     }
 
