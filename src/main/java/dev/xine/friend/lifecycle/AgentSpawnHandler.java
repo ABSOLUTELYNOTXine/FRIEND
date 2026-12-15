@@ -41,7 +41,6 @@ public final class AgentSpawnHandler {
         }
 
         AgentWorldData worldData = AgentWorldData.get(server);
-        worldData.setTrainingOwner(player.getUUID());
         var sleepRule = server.getGameRules().getRule(GameRules.RULE_PLAYERS_SLEEPING_PERCENTAGE);
         if (worldData.isSleepRuleManaged() || sleepRule.get() == 100) {
             long realPlayers = server.getPlayerList().getPlayers().stream()
