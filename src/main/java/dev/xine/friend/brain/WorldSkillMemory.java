@@ -1015,41 +1015,15 @@ public final class WorldSkillMemory {
     }
 
     public String summary() {
-        return "break=" + sum(this.blockBreaks)
-                + " place=" + sum(this.blockPlaces)
-                + " craft=" + sum(this.craftedItems)
-                + " smelt=" + sum(this.smeltedItems)
-                + " pickup=" + sum(this.pickedItems)
-                + " recipes=" + this.recipes.size()
-                + " sequences=" + this.sequenceCount()
-                + " buildBlocks=" + this.recentPlacements.size()
-                + " npcMine=" + this.agentMiningSuccesses + "/" + this.agentMiningAttempts + "/" + this.agentMiningFailures
+        return "npcMine=" + this.agentMiningSuccesses + "/" + this.agentMiningAttempts + "/" + this.agentMiningFailures
                 + " npcPlace=" + this.agentPlacementSuccesses + "/" + this.agentPlacementAttempts + "/" + this.agentPlacementFailures
                 + " npcCraft=" + this.agentCraftSuccesses
-                + " lastCraft=" + this.lastAutocraftOutput
-                + " miningContext={" + this.miningContextSummary() + "}";
+                + " lastCraft=" + this.lastAutocraftOutput;
     }
 
     public CompoundTag saveState() {
         CompoundTag root = new CompoundTag();
-        root.putInt("Version", 1);
-        root.putLong("TotalActions", this.totalActions);
-        root.putString("PreviousAction", this.previousAction);
-        root.putLong("PreviousActionTick", this.previousActionTick);
-        root.put("BlockBreaks", writeCounts(this.blockBreaks));
-        root.put("BlockPlaces", writeCounts(this.blockPlaces));
-        root.put("CraftedItems", writeCounts(this.craftedItems));
-        root.put("SmeltedItems", writeCounts(this.smeltedItems));
-        root.put("PickedItems", writeCounts(this.pickedItems));
-        root.put("Transitions", writeCounts(this.transitions));
-        CompoundTag placementItemTag = new CompoundTag();
-        this.placementItems.forEach(placementItemTag::putString);
-        root.put("PlacementItems", placementItemTag);
-        root.putString("PendingDropBlock", this.pendingDropBlock);
-        root.putLong("PendingDropTick", this.pendingDropTick);
-        root.putInt("PendingDropX", this.pendingDropX);
-        root.putInt("PendingDropY", this.pendingDropY);
-        root.putInt("PendingDropZ", this.pendingDropZ);
+        root.putInt("Version", 2);
         root.putLong("LastAutocraftTick", this.lastAutocraftTick);
         root.putLong("AgentMiningAttempts", this.agentMiningAttempts);
         root.putLong("AgentMiningSuccesses", this.agentMiningSuccesses);
@@ -1059,111 +1033,21 @@ public final class WorldSkillMemory {
         root.putLong("AgentPlacementFailures", this.agentPlacementFailures);
         root.putLong("AgentCraftSuccesses", this.agentCraftSuccesses);
         root.putString("LastAutocraftOutput", this.lastAutocraftOutput);
-
-        CompoundTag drops = new CompoundTag();
-        this.dropsByBlock.forEach((block, items) -> drops.put(block, writeCounts(items)));
-        root.put("DropsByBlock", drops);
-
-        CompoundTag tools = new CompoundTag();
-        this.toolsByBlock.forEach((block, choices) -> tools.put(block, writeCounts(choices)));
-        root.put("ToolsByBlock", tools);
-
-        CompoundTag recipeTag = new CompoundTag();
-        this.recipes.forEach((output, recipe) -> {
-            CompoundTag entry = new CompoundTag();
-            entry.putInt("OutputCount", recipe.outputCount());
-            entry.putInt("GridSize", recipe.gridSize());
-            entry.putLong("ObservedAt", recipe.observedAtTick());
-            entry.put("Ingredients", writeCounts(recipe.ingredients()));
-            recipeTag.put(output, entry);
-        });
-        root.put("Recipes", recipeTag);
-
-        ListTag events = new ListTag();
-        for (SkillEvent event : this.recentEvents) {
-            CompoundTag entry = new CompoundTag();
-            entry.putString("Action", event.action());
-            entry.putString("Subject", event.subject());
-            entry.putString("Tool", event.tool());
-            entry.putString("Outcome", event.outcome());
-            entry.putLong("Tick", event.tick());
-            entry.putInt("X", event.x());
-            entry.putInt("Y", event.y());
-            entry.putInt("Z", event.z());
-            events.add(entry);
-        }
-        root.put("RecentEvents", events);
-
-        ListTag miningExperiences = new ListTag();
-        for (MiningExperience experience : this.recentMining) {
-            CompoundTag entry = new CompoundTag();
-            entry.putString("Block", experience.blockId());
-            entry.putString("Tool", experience.toolId());
-            entry.putLong("Tick", experience.tick());
-            entry.putInt("X", experience.x());
-            entry.putInt("Y", experience.y());
-            entry.putInt("Z", experience.z());
-            entry.putDouble("PlayerX", experience.playerX());
-            entry.putDouble("PlayerY", experience.playerY());
-            entry.putDouble("PlayerZ", experience.playerZ());
-            entry.putFloat("HeadYaw", experience.headYaw());
-            entry.putFloat("Pitch", experience.pitch());
-            entry.putDouble("Distance", experience.distance());
-            entry.putFloat("YawDifference", experience.yawDifference());
-            entry.putFloat("PitchDifference", experience.pitchDifference());
-            entry.putBoolean("CrosshairTarget", experience.crosshairTarget());
-            entry.putBoolean("BlocksMovement", experience.blocksMovement());
-            entry.putBoolean("RequiresCorrectTool", experience.requiresCorrectTool());
-            entry.putFloat("ToolSpeed", experience.toolSpeed());
-            entry.putInt("SelectedSlot", experience.selectedSlot());
-            entry.putString("Dimension", experience.dimension());
-            entry.putString("Biome", experience.biome());
-            entry.putLong("DayTime", experience.dayTime());
-            entry.putInt("BlockLight", experience.blockLight());
-            entry.putBoolean("Raining", experience.raining());
-            entry.putString("DropItem", experience.dropItem());
-            entry.putString("Purpose", experience.purpose());
-            entry.putFloat("PurposeConfidence", experience.purposeConfidence());
-            miningExperiences.add(entry);
-        }
-        root.put("MiningExperiences", miningExperiences);
-
-        ListTag placements = new ListTag();
-        for (PlacementExperience placement : this.recentPlacements) {
-            CompoundTag entry = new CompoundTag();
-            entry.putString("Block", placement.blockId());
-            entry.putInt("X", placement.x());
-            entry.putInt("Y", placement.y());
-            entry.putInt("Z", placement.z());
-            entry.putLong("Tick", placement.tick());
-            placements.add(entry);
-        }
-        root.put("RecentPlacements", placements);
         return root;
     }
 
     public void loadState(CompoundTag root) {
-        if (root.getInt("Version") != 1) return;
-        this.totalActions = Math.max(0L, root.getLong("TotalActions"));
-        this.previousAction = root.getString("PreviousAction");
-        this.previousActionTick = root.getLong("PreviousActionTick");
-        readCounts(root.getCompound("BlockBreaks"), this.blockBreaks);
-        readCounts(root.getCompound("BlockPlaces"), this.blockPlaces);
-        readCounts(root.getCompound("CraftedItems"), this.craftedItems);
-        readCounts(root.getCompound("SmeltedItems"), this.smeltedItems);
-        readCounts(root.getCompound("PickedItems"), this.pickedItems);
-        readCounts(root.getCompound("Transitions"), this.transitions);
-        this.placementItems.clear();
-        CompoundTag placementItemTag = root.getCompound("PlacementItems");
-        for (String block : placementItemTag.getAllKeys()) {
-            this.placementItems.put(block, placementItemTag.getString(block));
-        }
-        this.pendingDropBlock = root.getString("PendingDropBlock");
-        this.pendingDropTick = root.getLong("PendingDropTick");
-        this.pendingDropX = root.getInt("PendingDropX");
-        this.pendingDropY = root.getInt("PendingDropY");
-        this.pendingDropZ = root.getInt("PendingDropZ");
-        this.lastAutocraftTick = root.getLong("LastAutocraftTick");
+        this.agentMiningAttempts = 0L;
+        this.agentMiningSuccesses = 0L;
+        this.agentMiningFailures = 0L;
+        this.agentPlacementAttempts = 0L;
+        this.agentPlacementSuccesses = 0L;
+        this.agentPlacementFailures = 0L;
+        this.agentCraftSuccesses = 0L;
+        this.lastAutocraftTick = Long.MIN_VALUE;
+        this.lastAutocraftOutput = "";
+        if (root == null || root.getInt("Version") != 2) return;
+
         this.agentMiningAttempts = Math.max(0L, root.getLong("AgentMiningAttempts"));
         this.agentMiningSuccesses = Math.max(0L, root.getLong("AgentMiningSuccesses"));
         this.agentMiningFailures = Math.max(0L, root.getLong("AgentMiningFailures"));
@@ -1171,99 +1055,8 @@ public final class WorldSkillMemory {
         this.agentPlacementSuccesses = Math.max(0L, root.getLong("AgentPlacementSuccesses"));
         this.agentPlacementFailures = Math.max(0L, root.getLong("AgentPlacementFailures"));
         this.agentCraftSuccesses = Math.max(0L, root.getLong("AgentCraftSuccesses"));
-        this.lastAutocraftOutput = root.getString("LastAutocraftOutput");
-        this.dropsByBlock.clear();
-        CompoundTag drops = root.getCompound("DropsByBlock");
-        for (String block : drops.getAllKeys()) {
-            Map<String, Integer> items = new HashMap<>();
-            readCounts(drops.getCompound(block), items);
-            this.dropsByBlock.put(block, items);
-        }
-
-        this.toolsByBlock.clear();
-        CompoundTag tools = root.getCompound("ToolsByBlock");
-        for (String block : tools.getAllKeys()) {
-            Map<String, Integer> choices = new HashMap<>();
-            readCounts(tools.getCompound(block), choices);
-            this.toolsByBlock.put(block, choices);
-        }
-
-        this.recipes.clear();
-        CompoundTag recipeTag = root.getCompound("Recipes");
-        for (String output : recipeTag.getAllKeys()) {
-            CompoundTag entry = recipeTag.getCompound(output);
-            Map<String, Integer> ingredients = new HashMap<>();
-            readCounts(entry.getCompound("Ingredients"), ingredients);
-            if (!ingredients.isEmpty()) {
-                this.recipes.put(output, new RecipeExperience(
-                        Math.max(1, entry.getInt("OutputCount")),
-                        Math.max(1, entry.getInt("GridSize")),
-                        ingredients,
-                        entry.getLong("ObservedAt")
-                ));
-            }
-        }
-
-        this.recentEvents.clear();
-        ListTag events = root.getList("RecentEvents", Tag.TAG_COMPOUND);
-        for (int i = Math.max(0, events.size() - MAX_EVENTS); i < events.size(); i++) {
-            CompoundTag entry = events.getCompound(i);
-            this.recentEvents.addLast(new SkillEvent(
-                    entry.getString("Action"),
-                    entry.getString("Subject"),
-                    entry.getString("Tool"),
-                    entry.getString("Outcome"),
-                    entry.getLong("Tick"),
-                    entry.getInt("X"),
-                    entry.getInt("Y"),
-                    entry.getInt("Z")
-            ));
-        }
-
-        this.recentMining.clear();
-        ListTag miningExperiences = root.getList("MiningExperiences", Tag.TAG_COMPOUND);
-        for (int i = Math.max(0, miningExperiences.size() - MAX_MINING_EXPERIENCES);
-             i < miningExperiences.size(); i++) {
-            CompoundTag entry = miningExperiences.getCompound(i);
-            this.recentMining.addLast(new MiningExperience(
-                    entry.getString("Block"),
-                    entry.getString("Tool"),
-                    entry.getLong("Tick"),
-                    entry.getInt("X"), entry.getInt("Y"), entry.getInt("Z"),
-                    entry.getDouble("PlayerX"), entry.getDouble("PlayerY"), entry.getDouble("PlayerZ"),
-                    entry.getFloat("HeadYaw"),
-                    entry.getFloat("Pitch"),
-                    entry.getDouble("Distance"),
-                    entry.getFloat("YawDifference"),
-                    entry.getFloat("PitchDifference"),
-                    entry.getBoolean("CrosshairTarget"),
-                    entry.getBoolean("BlocksMovement"),
-                    entry.getBoolean("RequiresCorrectTool"),
-                    entry.getFloat("ToolSpeed"),
-                    entry.getInt("SelectedSlot"),
-                    entry.getString("Dimension"),
-                    entry.getString("Biome"),
-                    entry.getLong("DayTime"),
-                    entry.getInt("BlockLight"),
-                    entry.getBoolean("Raining"),
-                    entry.getString("DropItem"),
-                    entry.getString("Purpose"),
-                    entry.getFloat("PurposeConfidence")
-            ));
-        }
-
-        this.recentPlacements.clear();
-        ListTag placements = root.getList("RecentPlacements", Tag.TAG_COMPOUND);
-        for (int i = Math.max(0, placements.size() - MAX_PLACEMENTS); i < placements.size(); i++) {
-            CompoundTag entry = placements.getCompound(i);
-            this.recentPlacements.addLast(new PlacementExperience(
-                    entry.getString("Block"),
-                    entry.getInt("X"),
-                    entry.getInt("Y"),
-                    entry.getInt("Z"),
-                    entry.getLong("Tick")
-            ));
-        }
+        this.lastAutocraftTick = root.getLong("LastAutocraftTick");
+        this.lastAutocraftOutput = normalize(root.getString("LastAutocraftOutput"));
     }
 
     private void record(String action, String subject, String tool, String outcome, long tick, int x, int y, int z) {
