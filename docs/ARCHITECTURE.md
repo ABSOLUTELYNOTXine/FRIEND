@@ -8,7 +8,7 @@ The human demonstration recorder samples input every client tick (20 Hz). It rec
 
 Server-side observation adds nearby visible entities, self state, health, hunger, armour, velocity, dimension, biome, day time and weather. Block perception casts a 9-by-7 grid of 63 view rays from the demonstrator's exact client camera yaw and pitch. Every ray records a hit or a measured miss, angular offset, range, hit face, block identity, hardness, tool requirement, collision/fluid state and block light. This is a structured view sample, not a pixel-perfect screenshot or an omniscient world scan.
 
-World events are timestamped and attached to consecutive observation/action records: block placement and breaking, block clicks, crafting, smelting, item pickup/use, entity interaction, combat hits and kills, container open/close, and dimension changes. Placement records retain block ID, item ID and exact coordinates. The archive is JSONL format version 3 and preserves the next observation/action as the transition target.
+World events are timestamped and attached to consecutive observation/action records: block placement and breaking, block clicks, crafting, smelting, item pickup/use, entity interaction, combat hits and kills, container open/close, and dimension changes. Visible dropped-item entities retain their concrete item ID and stack count so the skill executor can approach useful pickups rather than treating every drop as an anonymous entity. Placement records retain block ID, item ID and exact coordinates. The archive is JSONL format version 3 and preserves the next observation/action as the transition target.
 
 ## Temporal policy
 

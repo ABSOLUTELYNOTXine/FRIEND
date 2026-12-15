@@ -268,6 +268,29 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void itemDropObservationPreservesItemIdentityAndStackCount() {
+        UUID id = UUID.randomUUID();
+        EntityObservation drop = new EntityObservation(
+                id,
+                "minecraft:item",
+                "Item",
+                EntityKind.OTHER,
+                new WorldVector(1.0D, 2.0D, 3.0D),
+                WorldVector.ZERO,
+                2.0D,
+                true,
+                false,
+                false,
+                40L,
+                "minecraft:oak_log",
+                5
+        );
+
+        assertEquals("minecraft:oak_log", drop.itemId());
+        assertEquals(5, drop.itemCount());
+    }
+
+    @Test
     void attentionPrioritisesCloseThreats() {
         AttentionSystem attention = new AttentionSystem();
         UUID cow = UUID.randomUUID();

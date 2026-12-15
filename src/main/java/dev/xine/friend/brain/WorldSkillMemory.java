@@ -315,6 +315,40 @@ public final class WorldSkillMemory {
         return this.blockBreaks.getOrDefault(normalize(blockId), 0);
     }
 
+    public boolean isUsefulPickup(ServerPlayer actor, String itemId) {
+        if (actor == null || itemId == null || itemId.isBlank()) return false;
+        ResourceLocation key = ResourceLocation.tryParse(itemId);
+        if (key == null) return false;
+        Item item = BuiltInRegistries.ITEM.get(key);
+        if (item == Items.AIR || countItem(actor, itemId) >= item.getMaxStackSize()) return false;
+
+        ItemStack candidate = new ItemStack(item);
+        if (candidate.isEdible() && actor.getFoodData().getFoodLevel() <= 16) {
+            return true;
+        }
+
+        boolean needsLogs = this.needsLogsForSurvivalProgression(actor);
+        boolean needsCobblestone = this.needsCobblestoneForSurvivalProgression(actor);
+        if (needsLogs && candidate.is(ItemTags.LOGS)) return true;
+        if (needsCobblestone && item == Items.COBBLESTONE) return true;
+
+        for (MiningExperience experience : this.recentMining) {
+            if (experience.dropItem().equals(itemId)
+                    && !experience.purpose().equals("UNKNOWN")
+                    && countItem(actor, itemId) < 16) {
+                return true;
+            }
+        }
+
+        for (Map.Entry<String, RecipeExperience> goal : this.recipes.entrySet()) {
+            RecipeExperience recipe = goal.getValue();
+            if (countItem(actor, goal.getKey()) >= Math.max(1, recipe.outputCount())) continue;
+            Integer required = recipe.ingredients().get(itemId);
+            if (required != null && countItem(actor, itemId) < required) return true;
+        }
+        return false;
+    }
+
     public List<String> miningTargetsForCurrentNeeds(ServerPlayer actor) {
         boolean needsLogs = this.needsLogsForSurvivalProgression(actor);
         boolean needsCobblestone = this.needsCobblestoneForSurvivalProgression(actor);

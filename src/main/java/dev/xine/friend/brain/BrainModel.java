@@ -97,8 +97,27 @@ record EntityObservation(
         boolean visible,
         boolean peripheral,
         boolean lookingAtSelf,
-        long observedAtTick
+        long observedAtTick,
+        String itemId,
+        int itemCount
 ) {
+    EntityObservation(
+            UUID id,
+            String typeId,
+            String displayName,
+            EntityKind kind,
+            WorldVector position,
+            WorldVector velocity,
+            double distance,
+            boolean visible,
+            boolean peripheral,
+            boolean lookingAtSelf,
+            long observedAtTick
+    ) {
+        this(id, typeId, displayName, kind, position, velocity, distance, visible,
+                peripheral, lookingAtSelf, observedAtTick, "", 0);
+    }
+
     EntityObservation {
         if (id == null) {
             throw new IllegalArgumentException("Entity observation requires an id");
@@ -106,6 +125,8 @@ record EntityObservation(
         typeId = typeId == null ? "unknown" : typeId;
         displayName = displayName == null ? typeId : displayName;
         kind = kind == null ? EntityKind.OTHER : kind;
+        itemId = itemId == null ? "" : itemId;
+        itemCount = Math.max(0, itemCount);
         position = position == null ? WorldVector.ZERO : position;
         velocity = velocity == null ? WorldVector.ZERO : velocity;
         distance = Math.max(0.0D, distance);

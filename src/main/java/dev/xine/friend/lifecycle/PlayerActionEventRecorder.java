@@ -163,8 +163,7 @@ public final class PlayerActionEventRecorder {
                 pos.getX(),
                 pos.getY(),
                 pos.getZ(),
-                "menuClass=" + event.getContainer().getClass().getSimpleName()
-                        + " slots=" + event.getContainer().slots.size()
+                "menuType=" + event.getContainer().getType()
         );
     }
 
@@ -180,8 +179,7 @@ public final class PlayerActionEventRecorder {
                 pos.getX(),
                 pos.getY(),
                 pos.getZ(),
-                "menuClass=" + event.getContainer().getClass().getSimpleName()
-                        + " slots=" + event.getContainer().slots.size()
+                "menuType=" + event.getContainer().getType()
         );
     }
 

@@ -70,7 +70,7 @@ public final class HumanGameplayRecorder {
                     - (minecraft.options.keyLeft.isDown() ? 1.0F : 0.0F);
             jump = jumpPressedSinceLastSample;
             sneak = minecraft.options.keyShift.isDown();
-            sprint = minecraft.options.keySprint.isDown() || player.isSprinting();
+            sprint = player.isSprinting();
             attack = minecraft.options.keyAttack.isDown();
             use = minecraft.options.keyUse.isDown();
         }

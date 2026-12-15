@@ -465,7 +465,9 @@ public final class FriendBrain {
                     .append(entity.velocity().y()).append(',')
                     .append(entity.velocity().z()).append("],\"peripheral\":")
                     .append(entity.peripheral()).append(",\"lookingAtFriend\":")
-                    .append(entity.lookingAtSelf());
+                    .append(entity.lookingAtSelf())
+                    .append(",\"itemId\":").append(GSON.toJson(entity.itemId()))
+                    .append(",\"itemCount\":").append(entity.itemCount());
             if (entity.kind() == EntityKind.PLAYER) {
                 json.append(",\"familiarity\":").append(this.relationships.familiarity(entity.id()))
                         .append(",\"trust\":").append(this.relationships.trust(entity.id()))

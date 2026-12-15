@@ -179,11 +179,7 @@ public final class TemporalPolicy {
                 || (command.hasMovementTarget() && confidence > 0.10F
                 && this.latestActionOutput[2] > 0.65F);
         boolean sneak = command.sneak();
-        boolean sprint = command.sprint()
-                || (command.hasMovementTarget()
-                && forward > 0.05F
-                && !sneak
-                && this.latestActionOutput[4] > 0.65F);
+        boolean sprint = command.sprint();
 
         return new MotorCommand(
                 forward,

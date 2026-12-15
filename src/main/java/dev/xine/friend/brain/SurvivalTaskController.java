@@ -29,6 +29,7 @@ import org.slf4j.Logger;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +66,14 @@ public final class SurvivalTaskController {
             return Optional.empty();
         }
 
+        Optional<MotorCommand> pickup = this.tickUsefulPickup(
+                actor, demonstrator, frame, skills
+        );
+        if (pickup.isPresent()) {
+            this.resetMining();
+            return pickup;
+        }
+
         if (skills.craftOneAffordableRecipe(actor, frame.gameTick())) {
             this.resetMining();
             return Optional.of(MotorCommand.idle(
@@ -91,6 +100,34 @@ public final class SurvivalTaskController {
         }
 
         return this.tickMining(actor, demonstrator, frame, skills, level);
+    }
+
+    private Optional<MotorCommand> tickUsefulPickup(
+            ServerPlayer actor,
+            ServerPlayer demonstrator,
+            PerceptionFrame frame,
+            WorldSkillMemory skills
+    ) {
+        EntityObservation target = frame.entities().stream()
+                .filter(entity -> !entity.itemId().isBlank())
+                .filter(entity -> entity.itemCount() > 0 && entity.visible())
+                .filter(entity -> entity.distance() <= 12.0D && entity.distance() > 1.45D)
+                .filter(entity -> skills.isUsefulPickup(actor, entity.itemId()))
+                .filter(entity -> demonstrator == null
+                        || demonstrator.distanceToSqr(
+                        new Vec3(entity.position().x(), entity.position().y(), entity.position().z())
+                ) >= 2.25D)
+                .min(Comparator.comparingDouble(EntityObservation::distance))
+                .orElse(null);
+        if (target == null) return Optional.empty();
+
+        return Optional.of(this.moveToward(
+                frame,
+                target.position().x(),
+                target.position().y(),
+                target.position().z(),
+                "Approaching a useful dropped item: " + target.itemId()
+        ));
     }
 
     private Optional<MotorCommand> tickCraftingStationPlacement(
