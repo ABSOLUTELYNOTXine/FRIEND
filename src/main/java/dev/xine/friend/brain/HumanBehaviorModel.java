@@ -468,7 +468,7 @@ public final class HumanBehaviorModel {
             input[6] = clamp((float) velocity.y / 0.5F, -1.0F, 1.0F);
         }
 
-        double yawRadians = Math.toRadians(actor == null ? frame.self().yaw() : actor.getYHeadRot());
+        double yawRadians = Math.toRadians(frame.self().yaw());
         input[7] = (float) Math.sin(yawRadians);
         input[8] = (float) Math.cos(yawRadians);
         input[9] = clamp(frame.self().pitch() / 90.0F, -1.0F, 1.0F);

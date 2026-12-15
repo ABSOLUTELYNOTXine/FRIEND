@@ -189,7 +189,9 @@ final class WorldMemory {
 
     void update(List<BlockObservation> observations, long gameTick) {
         for (BlockObservation observation : observations) {
+            if (!observation.hit()) continue;
             BlockMemory previous = this.blocks.get(observation.packedPosition());
+            if (previous != null && previous.lastSeenTick() == gameTick) continue;
             this.blocks.put(observation.packedPosition(), new BlockMemory(
                     observation.packedPosition(),
                     observation.blockId(),
