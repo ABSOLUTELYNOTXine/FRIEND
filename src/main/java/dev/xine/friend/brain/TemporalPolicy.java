@@ -189,20 +189,50 @@ public final class TemporalPolicy {
                 && !sneak
                 && this.latestActionOutput[4] > 0.65F);
 
+        float lookYaw = command.lookYaw();
+        float lookPitch = command.lookPitch();
+        boolean hasLookTarget = command.hasLookTarget();
+        boolean canBlendLearnedGaze = !hasLookTarget
+                || (command.hasMovementTarget() && command.focusEntityId() == null);
+        if (canBlendLearnedGaze) {
+            float yawStep = boundedGazeStep(this.latestActionOutput[11], 3.0F, confidence);
+            float pitchStep = boundedGazeStep(this.latestActionOutput[12], 1.5F, confidence);
+            float baseYaw = hasLookTarget ? command.lookYaw() : actor.getYHeadRot();
+            float basePitch = hasLookTarget ? command.lookPitch() : actor.getXRot();
+            lookYaw = wrapYaw(baseYaw + yawStep);
+            lookPitch = clamp(basePitch + pitchStep, -80.0F, 80.0F);
+            if (!hasLookTarget) {
+                hasLookTarget = Math.abs(yawStep) > 0.12F || Math.abs(pitchStep) > 0.12F;
+            }
+        }
+
         return new MotorCommand(
                 forward,
                 strafe,
                 jump,
                 sneak,
                 sprint,
-                command.hasLookTarget(),
-                command.lookYaw(),
-                command.lookPitch(),
+                hasLookTarget,
+                lookYaw,
+                lookPitch,
                 command.focusEntityId(),
                 command.description() + " [temporal policy]",
                 command.hasMovementTarget(),
                 command.movementYaw()
         );
+    }
+
+    static float boundedGazeStep(float modelOutput, float maximumDegrees, float confidence) {
+        float normalized = clamp(modelOutput, -1.0F, 1.0F);
+        float certainty = clamp(confidence, 0.0F, 1.0F);
+        return normalized * Math.max(0.0F, maximumDegrees) * certainty;
+    }
+
+    private static float wrapYaw(float yaw) {
+        float wrapped = yaw % 360.0F;
+        if (wrapped >= 180.0F) wrapped -= 360.0F;
+        if (wrapped < -180.0F) wrapped += 360.0F;
+        return wrapped;
     }
 
     static boolean shouldApplyLearnedJump(

@@ -277,6 +277,13 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void learnedGazeIsConfidenceScaledAndBounded() {
+        assertEquals(2.4F, TemporalPolicy.boundedGazeStep(1.0F, 3.0F, 0.8F), 0.001F);
+        assertEquals(-1.5F, TemporalPolicy.boundedGazeStep(-2.0F, 3.0F, 0.5F), 0.001F);
+        assertEquals(0.0F, TemporalPolicy.boundedGazeStep(1.0F, 3.0F, 0.0F), 0.001F);
+    }
+
+    @Test
     void learnedJumpRequiresGroundedObstacleAndForwardMovement() {
         assertTrue(TemporalPolicy.shouldApplyLearnedJump(
                 true, true, false, false, 0.8F, true, 0.9F
