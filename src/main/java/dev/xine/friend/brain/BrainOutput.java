@@ -14,6 +14,24 @@ public record BrainOutput(
         boolean waitingForReaction,
         String internalDecision,
         boolean hasMovementTarget,
-        float movementYaw
+        float movementYaw,
+        boolean hasBodyYawTarget,
+        float bodyYawTarget
 ) {
+    public BrainOutput(
+            InputFrame inputFrame,
+            boolean hasLookTarget,
+            float lookYaw,
+            float lookPitch,
+            String activeGoal,
+            UUID focusEntityId,
+            boolean waitingForReaction,
+            String internalDecision,
+            boolean hasMovementTarget,
+            float movementYaw
+    ) {
+        this(inputFrame, hasLookTarget, lookYaw, lookPitch, activeGoal,
+                focusEntityId, waitingForReaction, internalDecision,
+                hasMovementTarget, movementYaw, hasMovementTarget, movementYaw);
+    }
 }

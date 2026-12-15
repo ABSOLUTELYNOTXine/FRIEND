@@ -145,7 +145,7 @@ public final class SurvivalTaskController {
                 .filter(entity -> entity.itemCount() > 0)
                 .filter(entity -> shouldApproachItemPickup(
                         entity.visible(),
-                        skills.isUsefulPickup(actor, entity.itemId()),
+                        !skills.itemPickupPurpose(actor, entity.itemId()).isBlank(),
                         entity.distance()
                 ))
                 .filter(entity -> this.ignoredPickupId == null || !this.ignoredPickupId.equals(entity.id()))
@@ -176,12 +176,15 @@ public final class SurvivalTaskController {
             return Optional.empty();
         }
 
+        String purpose = skills.itemPickupPurpose(actor, target.itemId());
+        LOGGER.info("[FRIEND_PICKUP] item={} count={} purpose={} distance={} result=selected",
+                target.itemId(), target.itemCount(), purpose, target.distance());
         return Optional.of(this.moveToward(
                 actor, demonstrator, level, skills, frame,
                 target.position().x(),
                 target.position().y(),
                 target.position().z(),
-                "Approaching a useful dropped item: " + target.itemId(),
+                "Collecting " + target.itemId() + " because " + purpose,
                 true
         ));
     }
@@ -532,14 +535,14 @@ public final class SurvivalTaskController {
         float targetPitch = pitchTo(
                 frame.self().position(), targetCenter.x, targetCenter.y, targetCenter.z
         );
-        float yawError = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYHeadRot()));
+        float headYawError = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYHeadRot()));
+        float bodyYawError = Math.abs(Mth.wrapDegrees(targetYaw - actor.getYRot()));
         float pitchError = Math.abs(Mth.wrapDegrees(targetPitch - actor.getXRot()));
-        if (yawError > 6.0F || pitchError > 6.0F) {
-            return Optional.of(new MotorCommand(
-                    0.0F, 0.0F, false, false, false,
-                    true, targetYaw, targetPitch, null,
-                    "Turning the camera toward a visible mining target before striking",
-                    false, 0.0F
+        if (headYawError > 6.0F || bodyYawError > 4.0F || pitchError > 6.0F) {
+            return Optional.of(MotorCommand.aimAt(
+                    targetYaw,
+                    targetPitch,
+                    "Aligning head, body and interaction ray with the selected mining block"
             ));
         }
 
@@ -616,6 +619,11 @@ public final class SurvivalTaskController {
         ));
     }
 
+    static boolean isWithinMiningVerticalWindow(int targetY, int playerY) {
+        int difference = targetY - playerY;
+        return difference >= -8 && difference <= 3;
+    }
+
     private BlockPos findMiningTarget(
             ServerPlayer actor,
             ServerPlayer demonstrator,
@@ -632,11 +640,11 @@ public final class SurvivalTaskController {
         BlockPos best = null;
         double bestScore = Double.POSITIVE_INFINITY;
         for (BlockPos mutable : BlockPos.betweenClosed(
-                center.offset(-10, -3, -10),
+                center.offset(-10, -8, -10),
                 center.offset(10, 3, 10)
         )) {
             BlockPos pos = mutable.immutable();
-            if (pos.getY() < center.getY()) continue;
+            if (!isWithinMiningVerticalWindow(pos.getY(), center.getY())) continue;
             BlockState state = level.getBlockState(pos);
             if (state.isAir() || state.getDestroySpeed(level, pos) < 0.0F) continue;
             String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();

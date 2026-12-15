@@ -287,7 +287,9 @@ public final class FriendBrain {
                 waitingForReaction,
                 command.description(),
                 command.hasMovementTarget(),
-                command.movementYaw()
+                command.movementYaw(),
+                command.hasBodyYawTarget(),
+                command.bodyYawTarget()
         );
     }
 

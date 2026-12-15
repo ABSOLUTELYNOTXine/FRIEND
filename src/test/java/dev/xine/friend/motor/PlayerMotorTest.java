@@ -109,6 +109,28 @@ class PlayerMotorTest {
     }
 
     @Test
+    void interactionFacingTurnsBodyWithoutRequestingTranslation() {
+        PlayerMotor motor = new PlayerMotor();
+        motor.setLookTarget(90.0F, 0.0F);
+        motor.setBodyYawTarget(90.0F);
+        PlayerMotor.Output output = null;
+        for (int tick = 0; tick < 20; tick++) {
+            motor.setBodyYawTarget(90.0F);
+            output = motor.tick(
+                    output == null ? 0.0F : output.cameraYaw(),
+                    output == null ? 0.0F : output.bodyYaw(),
+                    0.0F,
+                    InputFrame.IDLE,
+                    1.0F / 20.0F
+            );
+        }
+        assertTrue(output.cameraYaw() > 60.0F);
+        assertTrue(output.bodyYaw() > 45.0F);
+        assertEquals(0.0F, output.forwardInput(), 0.001F);
+        assertEquals(0.0F, output.strafeInput(), 0.001F);
+    }
+
+    @Test
     void sprintInputRequiresForwardMovementAndValidState() {
         assertTrue(PlayerMotor.isSprintInputAllowed(
                 true, 0.8F, false, false, true

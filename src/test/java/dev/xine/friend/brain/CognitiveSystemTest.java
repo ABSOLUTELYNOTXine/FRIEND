@@ -268,6 +268,15 @@ class CognitiveSystemTest {
     }
 
     @Test
+    void miningSearchIncludesVisibleTargetsBelowTheAgentButHasABoundedWindow() {
+        assertTrue(SurvivalTaskController.isWithinMiningVerticalWindow(56, 64));
+        assertTrue(SurvivalTaskController.isWithinMiningVerticalWindow(64, 64));
+        assertTrue(SurvivalTaskController.isWithinMiningVerticalWindow(67, 64));
+        assertFalse(SurvivalTaskController.isWithinMiningVerticalWindow(55, 64));
+        assertFalse(SurvivalTaskController.isWithinMiningVerticalWindow(68, 64));
+    }
+
+    @Test
     void blockBreakIntentInferenceRequiresCrossingTheOpenedBlockSpace() {
         assertTrue(WorldSkillMemory.infersClearPath(
                 true, true, 1.2D, 2.1D, 0.4D, 0.1D
@@ -363,6 +372,31 @@ class CognitiveSystemTest {
         assertFalse(TemporalPolicy.shouldApplyLearnedJump(
                 true, true, false, false, 0.2F, true, 0.9F
         ));
+    }
+
+    @Test
+    void blockBreakIntentInferenceRequiresPassingThroughTheOpenedSpace() {
+        assertTrue(WorldSkillMemory.infersClearPath(
+                true, true, 1.2D, 2.1D, 0.4D, 0.1D
+        ));
+        assertFalse(WorldSkillMemory.infersClearPath(
+                true, true, 1.2D, 0.4D, 0.2D, 0.1D
+        ));
+        assertFalse(WorldSkillMemory.infersClearPath(
+                true, true, 1.2D, 2.1D, 2.0D, 0.1D
+        ));
+        assertFalse(WorldSkillMemory.infersClearPath(
+                true, false, 1.2D, 2.1D, 0.4D, 0.1D
+        ));
+    }
+
+    @Test
+    void openedResourceInferenceRecognizesOreBlocks() {
+        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:iron_ore"));
+        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:deepslate_diamond_ore"));
+        assertTrue(WorldSkillMemory.isResourceBlockId("minecraft:ancient_debris"));
+        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:stone"));
+        assertFalse(WorldSkillMemory.isResourceBlockId("minecraft:oak_leaves"));
     }
 
     @Test

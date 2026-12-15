@@ -218,7 +218,9 @@ public final class TemporalPolicy {
                 command.focusEntityId(),
                 command.description() + " [temporal policy]",
                 command.hasMovementTarget(),
-                command.movementYaw()
+                command.movementYaw(),
+                command.hasBodyYawTarget(),
+                command.bodyYawTarget()
         );
     }
 
